@@ -15,11 +15,12 @@ if (!translations[language]) language = navigator.language.startsWith('nl') ? 'n
 let data = null, selected = 'today', busy = false, loginBusy = false, authGeneration = 0;
 let liveRevision = 0, weatherSunshine = null;
 let evActivity = new EvChargingActivity();
-let nearbyCharging = null, nearbyRequestedAt = 0, nearbyReceivedAt = 0, nearbyPending = false;
+let nearbyCharging = null, nearbyReceivedAt = 0, nearbyPending = false;
 async function loadNearbyCharging() {
-  if (document.hidden || nearbyPending || Date.now() - nearbyRequestedAt < 60000) return;
+  if (document.hidden || nearbyPending) return;
   nearbyPending = true;
-  nearbyRequestedAt = Date.now();
+  nearbyCharging = null;
+  if (data) render();
   const generation = authGeneration;
   try {
     const response = await api('/api/nearby-charging');
@@ -82,7 +83,7 @@ function showLogin() {
   evActivity = new EvChargingActivity();
   batteryHistory=null; batteryHistoryAt=0;
   nearbyCharging = null;
-  nearbyRequestedAt = 0;
+  nearbyReceivedAt = 0;
   details.reset();
   $('login').hidden = false;
   $('loading').hidden = true;
@@ -139,7 +140,6 @@ function priceSource(day) {
   return day.source === 'homey' ? 'Homey' : day.source === 'epexprijzen' ? 'EpexPrijzen.nl' : t('unknownSource');
 }
 function render() {
-  loadNearbyCharging();
   if(data?.status!=='offline') loadBatteryHistory();
   evActivity.observe(data.charger,Date.parse(data.updatedAt)/1000);
   data.battery.history=batteryHistory;
@@ -218,7 +218,7 @@ function render() {
 }
 function renderNearbyCharging(currentPrice, plan, now) {
   const euro = value => `€\u00a0${format(value, 2)}`;
-  const status = nearbyCharging?.status ?? 'loading';
+  const status = nearbyCharging?.status ?? (nearbyPending ? 'loading' : 'idle');
   const kwh = nearbyCharging?.sessionKwh ?? 20;
   const home = Number.isFinite(currentPrice) ? currentPrice * kwh / 100 : NaN;
   const best = nearbyCharging?.best;
@@ -242,6 +242,7 @@ function renderNearbyCharging(currentPrice, plan, now) {
     : t(`nearbyCharging_${status}`);
   text('nearby-charging-status', statusText);
   const list = $('nearby-charging-list');
+  list.dataset.stale = Date.now() - nearbyReceivedAt >= 90000 ? 'true' : '';
   list.replaceChildren(...stations.map(({ name, distance, status, quote }) => {
     const row = document.createElement('li');
     const title = document.createElement('strong');
@@ -249,7 +250,8 @@ function renderNearbyCharging(currentPrice, plan, now) {
     const detail = document.createElement('span');
     const amount = quote ? [euro(quote.cost), quote.energyRate != null ? `${euro(quote.energyRate)}/kWh` : '',
       t(!quote.confirmed ? 'nearbyChargingUnconfirmed' : quote.regular ? 'nearbyChargingRegular' : 'nearbyChargingAdHoc')].filter(Boolean).join(' · ') : t('nearbyChargingUnknownPrice');
-    detail.textContent = `${t(`nearbyCharging_${status}`)} · ${amount}`;
+    const availability = Date.now() - nearbyReceivedAt < 90000 ? status : 'unknown';
+    detail.textContent = `${t(`nearbyCharging_${availability}`)} · ${amount}`;
     row.append(title, detail);
     return row;
   }));
@@ -388,13 +390,19 @@ $('logout').addEventListener('click', async () => {
 $('refresh').addEventListener('click', refresh);
 for (const day of ['today', 'tomorrow']) $(day).addEventListener('click', () => { selected = day; if (data) render(); });
 const details = initializeDetails({ api, t, format, time, svgNode, onUnauthorized: showLogin, onRefresh: refresh, onSunshine(series) { weatherSunshine = series; if (data) render(); } });
-$('nearby-charging-home').addEventListener('click', () => $('nearby-charging').scrollIntoView());
+for (const id of ['status-car', 'nearby-charging-home', 'nearby-charging-refresh']) {
+  $(id).addEventListener('click', () => {
+    $('nearby-charging').scrollIntoView();
+    loadNearbyCharging();
+  });
+}
 translate();
 await refresh();
 setInterval(() => {
   if (data && !document.hidden) {
-    loadNearbyCharging();
     if (!live.connected) refresh();
+    else if (nearbyReceivedAt && Date.now() - nearbyReceivedAt >= 90000 &&
+      !$("nearby-charging-list").dataset.stale) render();
   }
 }, 15000);
 document.addEventListener('visibilitychange', () => {

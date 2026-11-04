@@ -132,3 +132,22 @@
       bg_color: 0x46534B
       bg_opa: COVER
       radius: 0
+
+# A transparent tap target leaves the car and savings arrow visible below it.
+- obj:
+    x: 0
+    y: 22
+    width: 36
+    height: 24
+    clickable: true
+    scrollable: false
+    bg_opa: TRANSP
+    border_width: 0
+    pad_all: 0
+    on_click:
+      - if:
+          condition:
+            lambda: return id(detail_page_open) != 1;
+          then:
+            - script.execute: open_energy_page
+      - script.execute: show_nearby_charging

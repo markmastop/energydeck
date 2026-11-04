@@ -17,11 +17,17 @@
 #include <cctype>
 
 namespace esphome::background_http {
-Reply perform_http(const Request &request) {
+Reply perform_http(const Request &request, const BodyConsumer &consumer) {
   Reply reply;
   const auto start = millis();
-  if (request.max_bytes > 512 * 1024 || request.max_bytes == 0 ||
+  if ((!consumer && request.max_bytes > 512 * 1024) || request.max_bytes == 0 ||
       (request.method != "GET" && request.method != "POST")) return reply;
+  size_t received = 0;
+  auto receive = [&](const char *data, size_t size) {
+    if (size > request.max_bytes - received) return false;
+    received += size;
+    return consumer ? consumer(data, size) : reply.append(data, size, request.max_bytes);
+  };
   // Keep URLs/headers private; logging bodies, authenticated URLs or credentials
   // from this shared transport is unnecessary for timing diagnostics.
   const auto scheme = request.url.find("://");
@@ -73,7 +79,7 @@ Reply perform_http(const Request &request) {
   while (ok) {
     if (!within_deadline()) { ok = false; break; }
     const int count = esp_http_client_read(client, chunk, sizeof(chunk));
-    if (count < 0 || (count > 0 && !reply.append(chunk, count, request.max_bytes))) { ok = false; break; }
+    if (count < 0 || (count > 0 && !receive(chunk, count))) { ok = false; break; }
     if (count == 0) {
       if (esp_http_client_is_complete_data_received(client)) break;
       vTaskDelay(1);
@@ -113,7 +119,7 @@ Reply perform_http(const Request &request) {
     return true;
   };
   message.content_receiver = [&](const char *data, size_t size, uint64_t, uint64_t) {
-    return millis() - start < request.timeout_ms && reply.append(data, size, request.max_bytes);
+    return millis() - start < request.timeout_ms && receive(data, size);
   };
   auto result = client.send(message);
   if (result && millis() - start < request.timeout_ms) reply.status_code = result->status;

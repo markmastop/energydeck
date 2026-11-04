@@ -39,11 +39,11 @@ test('chooses the cheapest confirmed free connector and keeps other in-radius st
   ];
   const tariffs = [tariff('near', 0.5), tariff('far', 0.3, 'REGULAR'), tariff('cheap', 0.1),
     tariff('unspecified', 0.1, null), { ...tariff('far', 0.05), party_id: 'OTHER' }];
-  let requests = 0;
+  let requests = 0, clock = now;
   const load = createNearbyCharging({ latitude: 52, longitude: 5 }, async url => {
     requests++;
     return url.endsWith('.gz') ? new Response(gzipSync(JSON.stringify(tariffs))) : Response.json({ features });
-  }, () => now);
+  }, () => clock);
   const result = await load();
   assert.equal(result.radius, 200);
   assert.deepEqual(result.best, { name: 'cheaper', distance: 50, free: 2, cost: 7.26, energyRate: 0.363 });
@@ -58,6 +58,12 @@ test('chooses the cheapest confirmed free connector and keeps other in-radius st
   assert.equal(stations.stale.status, 'unknown');
   assert.deepEqual(await load(), result);
   assert.equal(requests, 2);
+  clock += 60000;
+  assert.deepEqual((await load()).best, result.best);
+  assert.equal(requests, 3, 'only availability is requested within the day');
+  clock = now + 86400000;
+  await load();
+  assert.equal(requests, 5, 'the next day also refreshes tariffs');
 });
 
 test('device token grants access to the paginated charging read only', async t => {

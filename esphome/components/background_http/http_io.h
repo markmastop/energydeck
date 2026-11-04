@@ -1,5 +1,6 @@
 #pragma once
 #include <cstdint>
+#include <functional>
 #include <string>
 #include <vector>
 
@@ -33,5 +34,6 @@ struct Reply {
   }
 };
 // Worker-only I/O: no ESPHome scheduler, component status, UI, retries or redirects.
-Reply perform_http(const Request &request);
+using BodyConsumer = std::function<bool(const char *, size_t)>;
+Reply perform_http(const Request &request, const BodyConsumer &consumer = {});
 }  // namespace esphome::background_http

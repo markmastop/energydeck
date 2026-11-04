@@ -128,7 +128,7 @@ obj:
           - lambda: |-
               if (id(refresh_nearby_charging).is_running()) return;
               id(nearby_charging_page) += -1;
-              id(refresh_nearby_charging).execute();
+              id(render_nearby_charging_rows).execute();
         widgets:
           - label:
               align: CENTER
@@ -145,7 +145,7 @@ obj:
           - lambda: |-
               if (id(refresh_nearby_charging).is_running()) return;
               id(nearby_charging_page) += 1;
-              id(refresh_nearby_charging).execute();
+              id(render_nearby_charging_rows).execute();
         widgets:
           - label:
               align: CENTER

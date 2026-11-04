@@ -49,7 +49,7 @@
         </div>
         <div class="display-status-icons">
           <button type="button" id="status-heat" data-open="climate" data-i18n-aria="climate"><svg viewBox="0 0 28 28" aria-hidden="true"><path d="M8 23c-7-7 8-9 1-18m5 18c-7-7 8-9 1-18m5 18c-7-7 8-9 1-18"/></svg><span id="status-heat-text"></span></button>
-          <span id="status-car"><svg viewBox="0 0 32 28" aria-hidden="true"><path d="M5 14 9 6h14l4 8v10h-5v-4H10v4H5Zm0 0h22M10 17h1m10 0h1"/></svg><span id="status-car-text"></span><svg id="nearby-charging-icon" viewBox="0 0 16 16" role="img" data-i18n-aria="nearbyCharging" hidden><path d="M8 2v11m-4-4 4 4 4-4"/></svg></span>
+          <button type="button" id="status-car" data-open="energy" data-i18n-aria="nearbyCharging"><svg viewBox="0 0 32 28" aria-hidden="true"><path d="M5 14 9 6h14l4 8v10h-5v-4H10v4H5Zm0 0h22M10 17h1m10 0h1"/></svg><span id="status-car-text"></span><svg id="nearby-charging-icon" viewBox="0 0 16 16" role="img" data-i18n-aria="nearbyCharging" hidden><path d="M8 2v11m-4-4 4 4 4-4"/></svg></button>
           <span id="status-battery"><svg viewBox="0 0 32 28" aria-hidden="true"><path d="M3 6h23v16H3Zm23 5h3v6h-3"/><rect id="status-battery-fill" x="6" y="9" width="0" height="10"/></svg><span id="status-battery-text"></span></span>
         </div>
       </section>
@@ -108,6 +108,7 @@
         <section id="nearby-charging" class="panel" aria-labelledby="nearby-charging-title">
           <div class="section-top"><h2 id="nearby-charging-title" data-i18n="nearbyCharging"></h2><span class="source">NDW</span></div>
           <p id="nearby-charging-summary"></p>
+          <button id="nearby-charging-refresh" type="button" class="quiet" data-i18n="nearbyChargingCheck"></button>
           <p id="nearby-charging-status" class="muted"></p>
           <ul id="nearby-charging-list"></ul>
           <p class="fine-print muted" data-i18n="nearbyChargingNote"></p>

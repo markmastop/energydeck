@@ -1,0 +1,301 @@
+#include "nearby_charging.h"
+#include "esphome/components/json/json_util.h"
+#include "esphome/core/time.h"
+#include "esphome/core/log.h"
+#include <zlib.h>
+#ifdef USE_ESP32
+#include "esp_heap_caps.h"
+#include "freertos/FreeRTOS.h"
+#include "freertos/task.h"
+#endif
+
+namespace esphome::nearby_charging {
+namespace {
+constexpr double RAD = 0.017453292519943295;
+constexpr double EARTH_METRES = 6371000;
+constexpr uint32_t DAY = 86400;
+
+int date_number(const char *text) {
+  if (!text || strlen(text) < 10 || text[4] != '-' || text[7] != '-') return 0;
+  int date = 0;
+  for (int i = 0; i < 10; ++i) {
+    if (i == 4 || i == 7) continue;
+    if (text[i] < '0' || text[i] > '9') return 0;
+    date = date * 10 + text[i] - '0';
+  }
+  return date;
+}
+
+bool recent(const char *text, time_t now) {
+  if (!text || strlen(text) < 20 || text[strlen(text) - 1] != 'Z') return false;
+  char timestamp[20];
+  memcpy(timestamp, text, 19);
+  if (timestamp[10] != 'T') return false;
+  timestamp[10] = ' ';
+  ESPTime stamp{};
+  if (!ESPTime::strptime(timestamp, 19, stamp)) return false;
+  stamp.recalc_timestamp_utc(false);
+  return stamp.timestamp <= now && now - stamp.timestamp < DAY;
+}
+
+std::string key(const char *party, const char *id) {
+  return std::string(party) + ":" + id;
+}
+}  // namespace
+
+// Read one JSON object at a time from the gzip stream. Only matching records
+// are parsed as JSON, and the gzip checksum is verified before publishing.
+class NearbyCharging::TariffReader {
+ public:
+  explicit TariffReader(Cache &cache) : cache_(cache) {
+#ifdef USE_ESP32
+    stream_.zalloc = [](void *, unsigned count, unsigned size) -> void * {
+      return heap_caps_calloc(count, size, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+    };
+    stream_.zfree = [](void *, void *memory) { heap_caps_free(memory); };
+#endif
+    initialized_ = inflateInit2(&stream_, 15 + 16) == Z_OK;
+  }
+  ~TariffReader() { if (initialized_) inflateEnd(&stream_); }
+  bool complete() const { return ended_ && closed_ && depth_ == 0; }
+  bool consume(const char *data, size_t size) {
+    if (!initialized_ || ended_) return false;
+    stream_.next_in = reinterpret_cast<Bytef *>(const_cast<char *>(data));
+    stream_.avail_in = size;
+    do {
+      stream_.next_out = output_.data();
+      stream_.avail_out = output_.size();
+      const int result = inflate(&stream_, Z_NO_FLUSH);
+      if (result != Z_OK && result != Z_STREAM_END && result != Z_BUF_ERROR) return false;
+      const size_t written = output_.size() - stream_.avail_out;
+      if ((expanded_ += written) > 192 * 1024 * 1024) return false;
+      for (size_t i = 0; i < written; ++i)
+        if (!character_(output_[i])) return false;
+      if (result == Z_STREAM_END) {
+        ended_ = true;
+        return stream_.avail_in == 0;
+      }
+      if (result == Z_BUF_ERROR) return stream_.avail_in == 0;
+#ifdef USE_ESP32
+      // Yield between chunks so the idle task and Wi-Fi continue to run.
+      if (++chunks_ % 32 == 0) vTaskDelay(1);
+#endif
+    } while (stream_.avail_in || stream_.avail_out == 0);
+    return true;
+  }
+
+ private:
+  bool character_(char ch) {
+    if (!depth_) {
+      if (ch == '[' && !opened_) { opened_ = true; return true; }
+      if (ch == ']' && opened_ && !closed_) { closed_ = true; return true; }
+      if (ch == ',' && opened_ && !closed_) return true;
+      if (ch != '{') return ch == ' ' || ch == '\n' || ch == '\r' || ch == '\t';
+      if (!opened_ || closed_) return false;
+      depth_ = 1;
+      oversized_ = false;
+      object_.assign(1, ch);
+      return true;
+    }
+    // Large tariff objects are complex tariffs we cannot display. Still scan
+    // their structure so one unrelated record cannot discard the whole feed.
+    if (object_.size() < 8192) object_.push_back(ch);
+    else oversized_ = true;
+    if (quoted_) {
+      if (escaped_) escaped_ = false;
+      else if (ch == '\\') escaped_ = true;
+      else if (ch == '"') quoted_ = false;
+    } else if (ch == '"') quoted_ = true;
+    else if (ch == '{') ++depth_;
+    else if (ch == '}' && --depth_ == 0) return oversized_ || record_();
+    return true;
+  }
+
+  bool record_() {
+    for (auto &tariff : cache_.tariffs) {
+      if (!tariff.key[0] || object_.find(strchr(tariff.key, ':') + 1) == std::string::npos) continue;
+      if (!json::parse_json(object_, [&](JsonObject root) {
+        if (key(root["party_id"] | "", root["id"] | "") != tariff.key) return true;
+        const std::string type = root["type"] | "";
+        auto elements = root["elements"].as<JsonArray>();
+        if ((type != "REGULAR" && type != "AD_HOC_PAYMENT") ||
+            strcmp(root["currency"] | "", "EUR") || elements.size() != 1 ||
+            !root["min_price"].isNull() || !root["max_price"].isNull() ||
+            !root["start_date_time"].isNull() || !root["end_date_time"].isNull()) return true;
+        const auto restrictions = elements[0]["restrictions"].as<JsonObject>();
+        for (auto pair : restrictions) {
+          const std::string field = pair.key().c_str();
+          if (!pair.value().isNull() && field != "start_date" && field != "end_date") return true;
+        }
+        float rate = NAN;
+        const auto components = elements[0]["price_components"].as<JsonArray>();
+        for (const auto part : components) {
+          const float price = part["price"] | NAN;
+          if (!std::isfinite(price) || price < 0) return true;
+          if (strcmp(part["type"] | "", "ENERGY")) {
+            if (price != 0) return true;  // Only fixed per-kWh tariffs are comparable on the ESP.
+            continue;
+          }
+          const float vat = part["vat"] | NAN;
+          const int step = part["step_size"] | 0;
+          if (!std::isfinite(vat) || vat < 0 || step <= 0 || 20000 % step != 0 || std::isfinite(rate)) return true;
+          rate = price * (1 + vat / 100);
+        }
+        const auto *start = restrictions["start_date"].as<const char *>();
+        const auto *end = restrictions["end_date"].as<const char *>();
+        if ((start && !date_number(start)) || (end && !date_number(end))) return true;
+        tariff.rate = rate;
+        tariff.regular = type == "REGULAR";
+        tariff.starts = date_number(start);
+        tariff.ends = date_number(end);
+        return true;
+      })) return false;
+    }
+    return true;
+  }
+
+  Cache &cache_;
+  z_stream stream_{};
+  std::array<unsigned char, 4096> output_;
+  std::string object_;
+  size_t expanded_{0}, chunks_{0};
+  int depth_{0};
+  bool oversized_{false};
+  bool initialized_{false}, opened_{false}, closed_{false}, ended_{false}, quoted_{false}, escaped_{false};
+};
+
+void NearbyCharging::setup() {
+  // A different search centre or radius starts with its own tariff set.
+  char location[64];
+  snprintf(location, sizeof(location), "ndw-v1:%.6f:%.6f:%d", lat_, lon_, radius_);
+  preference_ = global_preferences->make_preference<Cache>(fnv1_hash(location), true);
+  preference_.load(&cache_);
+}
+
+std::string NearbyCharging::locations_url() const {
+  const double dy = radius_ / EARTH_METRES / RAD;
+  const double dx = dy / cos(lat_ * RAD);
+  char bbox[96];
+  snprintf(bbox, sizeof(bbox), "%.7f,%.7f,%.7f,%.7f", lon_ - dx, lat_ - dy, lon_ + dx, lat_ + dy);
+  return std::string("https://dotnl.ndw.nu/api/rest/geojson/dynamic-road-status/charge-point-data/v1/features?bbox=") + bbox;
+}
+
+bool NearbyCharging::load_locations(const std::string &body, time_t now) {
+  std::vector<Station> stations;
+  std::vector<std::string> keys;
+  if (!json::parse_json(body, [&](JsonObject root) {
+    auto features = root["features"].as<JsonArray>();
+    if (features.isNull() || features.size() >= 1000) return false;
+    for (const auto feature : features) {
+      auto coords = feature["geometry"]["coordinates"].as<JsonArray>();
+      const double lat = coords[1] | NAN, lon = coords[0] | NAN;
+      if (!std::isfinite(lat) || !std::isfinite(lon)) continue;
+      const double dy = sin((lat - lat_) * RAD / 2), dx = sin((lon - lon_) * RAD / 2);
+      const double a = dy * dy + cos(lat * RAD) * cos(lat_ * RAD) * dx * dx;
+      const double distance = 2 * EARTH_METRES * asin(sqrt(std::clamp(a, 0.0, 1.0)));
+      if (distance > radius_) continue;
+      const auto props = feature["properties"].as<JsonObject>();
+      const auto groups = props["availabilities"].as<JsonArray>();
+      Station station;
+      station.name = props["address"] | (feature["id"] | "");
+      station.distance = distance;
+      const bool fresh = recent(props["last_updated"] | "", now);
+      bool all_occupied = groups.size() > 0;
+      for (const auto group : groups) {
+        const int free = group["available"] | -1;
+        all_occupied &= free == 0;
+        if (fresh && free > 0) station.status = Status::FREE;
+        if (strcmp(group["connector_type"] | "", "IEC_62196_T2") ||
+            strncmp(group["power_type"] | "", "AC", 2)) continue;
+        ConnectorGroup compatible;
+        compatible.free = fresh ? std::max(0, free) : 0;
+        const auto tariffs = group["tariff_ids"].as<JsonArray>();
+        for (const auto tariff : tariffs) {
+          const auto *id = tariff.as<const char *>();
+          if (!id || !*id) continue;
+          auto match = key(props["cpo_id"] | "", id);
+          if (match.size() >= sizeof(Tariff::key)) continue;
+          compatible.tariffs.push_back(match);
+          keys.push_back(std::move(match));
+        }
+        if (!compatible.tariffs.empty()) station.groups.push_back(std::move(compatible));
+      }
+      if (fresh && all_occupied) station.status = Status::OCCUPIED;
+      stations.push_back(std::move(station));
+    }
+    return true;
+  })) return false;
+
+  std::sort(stations.begin(), stations.end(), [](const Station &a, const Station &b) { return a.distance < b.distance; });
+  stations_ = std::move(stations);
+  bool changed = false;
+  for (const auto &match : keys) {
+    if (std::any_of(cache_.tariffs.begin(), cache_.tariffs.end(), [&](const Tariff &t) { return match == t.key; })) continue;
+    auto slot = std::find_if(cache_.tariffs.begin(), cache_.tariffs.end(), [](const Tariff &t) { return !t.key[0]; });
+    if (slot == cache_.tariffs.end()) break;
+    memcpy(slot->key, match.c_str(), match.size() + 1);
+    changed = true;
+  }
+  if (changed) preference_.save(&cache_);
+  return true;
+}
+
+NearbyCharging::Offer NearbyCharging::offer(const Station &station, time_t now) const {
+  Offer best;
+  if (!cache_.updated || now < cache_.updated || now - cache_.updated >= 7 * DAY) return best;
+  const auto local = ESPTime::from_epoch_local(now);
+  const int date = local.year * 10000 + local.month * 100 + local.day_of_month;
+  for (const auto &group : station.groups) {
+    const Tariff *cheapest = nullptr;
+    for (const auto &match : group.tariffs) {
+      for (const auto &tariff : cache_.tariffs) {
+        if (match != tariff.key || !std::isfinite(tariff.rate) ||
+            (tariff.starts && date < tariff.starts) || (tariff.ends && date >= tariff.ends)) continue;
+        if (!cheapest || tariff.rate < cheapest->rate) cheapest = &tariff;
+      }
+    }
+    if (!cheapest) continue;
+    const bool same_availability = (group.free > 0) == (best.free > 0);
+    if (!std::isfinite(best.rate) || (group.free > 0 && best.free == 0) ||
+        (same_availability && cheapest->rate < best.rate))
+      best = {cheapest->rate, group.free, cheapest->regular};
+    else if (cheapest->rate == best.rate && cheapest->regular == best.regular)
+      best.free += group.free;
+  }
+  return best;
+}
+
+void NearbyCharging::refresh_tariffs(time_t now, std::function<void()> done) {
+  if (!cache_.tariffs[0].key[0] || now < cache_.attempted || now - cache_.attempted < DAY) return;
+  auto snapshot = std::make_shared<Cache>(cache_);
+  for (auto &tariff : snapshot->tariffs) tariff.rate = NAN;
+  if (!http_->enqueue([snapshot] {
+    TariffReader reader(*snapshot);
+    background_http::Request request;
+    request.url = "https://opendata.ndw.nu/charging_point_tariffs_ocpi.json.gz";
+    request.max_bytes = 16 * 1024 * 1024;
+    request.timeout_ms = 45000;
+    auto reply = background_http::perform_http(request, [&](const char *bytes, size_t size) {
+      return reader.consume(bytes, size);
+    });
+    if (!reader.complete()) reply.status_code = 0;
+    return reply;
+  }, [this, snapshot, now, done = std::move(done)](background_http::Reply reply) {
+    if (reply.status_code != 200) {
+      ESP_LOGW("nearby_charging", "Daily NDW tariff refresh failed; keeping stored tariffs");
+      return;
+    }
+    // A tap can discover new IDs while the download is in flight.
+    for (size_t i = 0; i < cache_.tariffs.size(); ++i)
+      if (strcmp(cache_.tariffs[i].key, snapshot->tariffs[i].key) == 0)
+        cache_.tariffs[i] = snapshot->tariffs[i];
+    cache_.updated = now;
+    preference_.save(&cache_);
+    ESP_LOGI("nearby_charging", "Stored daily NDW tariffs");
+    done();
+  }, 2)) return;
+  cache_.attempted = now;
+  preference_.save(&cache_);
+}
+
+}  // namespace esphome::nearby_charging

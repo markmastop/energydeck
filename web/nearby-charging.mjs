@@ -78,7 +78,7 @@ function distanceFrom(latitude, longitude, lat, lon) {
 const byCost = (a, b) => a.cost - b.cost;
 export function createNearbyCharging(config, fetcher = fetch, clock = Date.now) {
   const { latitude, longitude, chargingRadius: radius = 200 } = config;
-  let tariffCache = new Map(), requestedKeys = new Set(), retryAt = 0, expires = 0;
+  let tariffCache = new Map(), nextTariffCheck = 0, expires = 0;
   return singleFlight(async () => {
     const base = { radius, sessionKwh, stations: [], best: null };
     if (config.demo || !Number.isFinite(latitude) || !Number.isFinite(longitude) ||
@@ -100,13 +100,13 @@ export function createNearbyCharging(config, fetcher = fetch, clock = Date.now) 
       const keys = new Set(nearby.flatMap(({ properties: p }) =>
         (p.availabilities ?? []).flatMap(group => (group.tariff_ids ?? []).map(id => tariffKey(p.cpo_id, id)))));
       const now = clock();
-      if (keys.size && now >= retryAt && (now >= expires || [...keys].some(key => !requestedKeys.has(key)))) {
+      if (keys.size && now >= nextTariffCheck) {
+        nextTariffCheck = now + 86400000;
         try {
           tariffCache = await readTariffs(keys, fetcher);
-          requestedKeys = keys;
-          expires = clock() + 3600000;
+          expires = clock() + 7 * 86400000;
         } catch {
-          retryAt = clock() + 60000;
+          // Keep the last successful tariff snapshot until its expiry.
         }
       }
       const stations = nearby.map(({ id, properties: p, distance }) => {

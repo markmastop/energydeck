@@ -145,6 +145,17 @@ int main(int argc, char **argv) {
     const auto reply = perform_http(bad);
     assert(reply.status_code == 0 && reply.body.empty());
   }
+  Request stream;
+  stream.url = base + "/chunked";
+  stream.max_bytes = 12;
+  std::string chunks;
+  auto consume = [&](const char *data, size_t size) { chunks.append(data, size); return true; };
+  const auto streamed = perform_http(stream, consume);
+  assert(streamed.status_code == 200 && streamed.body.empty() && chunks == "firstsecond");
+  stream.max_bytes = 10;
+  chunks.clear();
+  assert(perform_http(stream, consume).status_code == 0 && chunks == "first");
+
   // A response automation can restart its parent. The old reply must not
   // advance the new invocation before its own response arrives.
   SendAction<> restart_send(&http);

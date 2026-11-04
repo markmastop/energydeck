@@ -83,7 +83,7 @@ with tempfile.TemporaryDirectory(prefix="energydeck-ui-priority-") as temp:
         includes.append("-I" + str(build / ".piolibdeps/energydeck-simulator" / dependency))
     subprocess.run(["c++", "-g", "-std=c++20", "-DUSE_HOST", "-DLV_CONF_H=1", "-DLV_KCONFIG_IGNORE", "-include", str(build / "src/lv_conf.h"),
                     *includes, str(root / "scripts/test-ui-priority.cpp"), *objects, *libraries,
-                    "-L/opt/homebrew/lib", "-L/opt/homebrew/opt/openssl/lib", "-lSDL2", "-lssl", "-lcrypto",
+                    "-L/opt/homebrew/lib", "-L/opt/homebrew/opt/openssl/lib", "-lSDL2", "-lssl", "-lcrypto", "-lz",
                     "-framework", "Cocoa", "-framework", "CoreFoundation", "-framework", "Security",
                     "-o", str(binary)], check=True)
     server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)

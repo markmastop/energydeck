@@ -47,12 +47,12 @@ interval:
             lv_obj_remove_style_all(clip);
             // Layout may not have run on a cold boot; computed tab coordinates
             // can still be zero. Use the fixed design positions instead.
-            lv_obj_set_pos(clip, tab == id(today_prices_button) ? 14 : 240, 154);
-            lv_obj_set_size(clip, 226, 40);
+            lv_obj_set_pos(clip, tab == id(today_prices_button) ? 14 : 240, 168);
+            lv_obj_set_size(clip, 226, 32);
             lv_obj_clear_flag(clip, LV_OBJ_FLAG_SCROLLABLE);
             lv_obj_set_parent(tab, clip);
             lv_obj_set_pos(tab, 0, 0);
-            lv_obj_set_height(tab, 48);
+            lv_obj_set_height(tab, 40);
             lv_obj_align(lv_obj_get_child(tab, 0), LV_ALIGN_CENTER, 0, -5);
             lv_obj_set_width(lv_obj_get_child(tab, 0), 180);
             lv_label_set_long_mode(lv_obj_get_child(tab, 0), LV_LABEL_LONG_DOT);
@@ -137,25 +137,6 @@ lvgl:
                   text: "${price_unit}"
                   text_color: 0xA8B5AB
               - label:
-                  id: nearby_charging_home
-                  x: 20
-                  y: 111
-                  width: 220
-                  height: 14
-                  long_mode: DOT
-                  hidden: true
-                  clickable: true
-                  text: ""
-                  text_font: montserrat_10
-                  text_color: 0x62D98A
-                  on_click:
-                    - if:
-                        condition:
-                          lambda: return id(detail_page_open) == 0 && !id(music_page_open);
-                        then:
-                          - script.execute: open_energy_page
-                          - script.execute: show_nearby_charging
-              - label:
                   id: sunrise_label
                   x: 20
                   y: 125
@@ -183,7 +164,7 @@ lvgl:
               - obj:
                   x: 204
                   y: 45
-                  width: 24
+                  width: 36
                   height: 70
                   pad_all: 0
                   border_width: 0
@@ -330,12 +311,27 @@ lvgl:
                   text_color: 0xA9B8AE
 
 
+        - label:
+            id: nearby_charging_home
+            x: 14
+            y: 148
+            width: 452
+            height: 20
+            long_mode: DOT
+            hidden: true
+            clickable: true
+            text: ""
+            text_font: montserrat_12
+            text_color: 0x62D98A
+            on_click:
+              - script.execute: open_energy_page
+              - script.execute: show_nearby_charging
         - button:
             id: today_prices_button
             x: 14
-            y: 154
+            y: 168
             width: 226
-            height: 40
+            height: 32
             radius: 8
             border_width: 1
             border_color: 0x343A37
@@ -356,9 +352,9 @@ lvgl:
         - button:
             id: tomorrow_prices_button
             x: 240
-            y: 154
+            y: 168
             width: 226
-            height: 40
+            height: 32
             radius: 8
             border_width: 1
             border_color: 0x343A37
@@ -389,7 +385,7 @@ lvgl:
             on_click:
               - script.execute: open_battery_page
             x: 14
-            y: 194
+            y: 200
             width: 452
             height: 262
             radius: 8

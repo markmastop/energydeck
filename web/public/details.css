@@ -389,8 +389,8 @@ dialog p { font-size: 14px; line-height: 1.6; color: var(--muted); }
 .charger-panel[data-car-color="orange"] { --car-status-color:var(--orange); }
 .charger-panel .ev-icon { color:var(--car-status-color); }
 
-.nearby-charging-home { color: #62d98a; text-align: left; }
+.nearby-charging-home { grid-column: 1 / -1; color: #62d98a; text-align: left; padding: .55rem .8rem; cursor: pointer; }
+.display-status-icons #nearby-charging-icon { color: #62d98a; width: 15px; height: 15px; flex: 0 0 15px; }
 #nearby-charging-list { list-style: none; padding: 0; margin: 0; }
 #nearby-charging-list li { display: grid; gap: .25rem; padding: .65rem 0; border-bottom: 1px solid #34463c; }
 #nearby-charging-list li span { color: #a9b8ae; }
-body[data-page]:not([data-page="overview"]) .nearby-charging-home { display: none; }

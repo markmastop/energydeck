@@ -217,15 +217,21 @@ function render() {
   details.dashboard(data);
 }
 function renderNearbyCharging(currentPrice, plan, now) {
-  const euro = value => `€ ${format(value, 2)}`;
+  const euro = value => `€\u00a0${format(value, 2)}`;
   const status = nearbyCharging?.status ?? 'loading';
   const kwh = nearbyCharging?.sessionKwh ?? 20;
   const home = Number.isFinite(currentPrice) ? currentPrice * kwh / 100 : NaN;
   const best = nearbyCharging?.best;
   const saving = best ? Math.round((home - best.cost) * 100) / 100 : NaN;
-  $('nearby-charging-home').hidden = !(status === 'ok' && Date.now() - nearbyReceivedAt < 90000 && saving > 0);
-  text('nearby-charging-home', saving > 0
-    ? t('nearbyChargingSaving').replace('{distance}', best.distance).replace('{saving}', euro(saving)) : '');
+  const cheaper = status === 'ok' && Date.now() - nearbyReceivedAt < 90000 &&
+    saving > 0 && best.free > 0 && Number.isFinite(best.energyRate);
+  $('nearby-charging-icon').toggleAttribute('hidden', !cheaper);
+  $('nearby-charging-home').hidden = !cheaper;
+  text('nearby-charging-home', cheaper
+    ? t(best.free === 1 ? 'nearbyChargingSavingOne' : 'nearbyChargingSaving')
+      .replace('{count}', best.free).replace('{name}', () => best.name)
+      .replace('{rate}', euro(best.energyRate)).replace('{saving}', euro(saving))
+    : '');
   const future = plan.windows.filter(window => window.from > now.getTime() / 1000)
     .reduce((best, window) => !best || window.cost < best.cost ? window : best, null);
   const later = future ? euro(future.cost / 24 * kwh / 100) : '—';
@@ -242,7 +248,7 @@ function renderNearbyCharging(currentPrice, plan, now) {
     title.textContent = `${name} · ${distance} m`;
     const detail = document.createElement('span');
     const amount = quote ? [euro(quote.cost), quote.energyRate != null ? `${euro(quote.energyRate)}/kWh` : '',
-      t(quote.confirmed ? 'nearbyChargingAdHoc' : 'nearbyChargingUnconfirmed')].filter(Boolean).join(' · ') : t('nearbyChargingUnknownPrice');
+      t(!quote.confirmed ? 'nearbyChargingUnconfirmed' : quote.regular ? 'nearbyChargingRegular' : 'nearbyChargingAdHoc')].filter(Boolean).join(' · ') : t('nearbyChargingUnknownPrice');
     detail.textContent = `${t(`nearbyCharging_${status}`)} · ${amount}`;
     row.append(title, detail);
     return row;

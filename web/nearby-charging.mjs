@@ -14,7 +14,7 @@ const tariffKey = (party, id) => JSON.stringify([party, id]);
 const localDate = new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Amsterdam' });
 
 export function chargingQuote(tariff, watts, now, fallbackVat) {
-  if (tariff?.currency !== 'EUR' || ![null, undefined, 'AD_HOC_PAYMENT'].includes(tariff.type) ||
+  if (tariff?.currency !== 'EUR' || ![null, undefined, 'AD_HOC_PAYMENT', 'REGULAR'].includes(tariff.type) ||
       tariff.min_price || tariff.max_price || tariff.elements?.length !== 1) return null;
   const seconds = sessionKwh / Math.min(watts / 1000, maxAcKw) * 3600;
   const until = now + seconds * 1000;
@@ -29,7 +29,7 @@ export function chargingQuote(tariff, watts, now, fallbackVat) {
     restrictions.start_date && localDate.format(now) < restrictions.start_date ||
     restrictions.end_date && localDate.format(until) >= restrictions.end_date)) return null;
   if (!Array.isArray(components) || !components.length) return null;
-  let cost = 0, energyRate = null, confirmed = tariff.type === 'AD_HOC_PAYMENT';
+  let cost = 0, energyRate = null, confirmed = ['AD_HOC_PAYMENT', 'REGULAR'].includes(tariff.type);
   const types = new Set();
   for (const { type, price, vat, step_size: step } of components) {
     if (!Number.isFinite(price) || price < 0 || !Number.isInteger(step) || step < 1 ||
@@ -45,7 +45,7 @@ export function chargingQuote(tariff, watts, now, fallbackVat) {
     } else if (type === 'FLAT') cost += gross;
     else if (type !== 'PARKING_TIME' || price !== 0) return null;
   }
-  return { cost: Math.round(cost * 100) / 100, energyRate, confirmed };
+  return { cost: Math.round(cost * 100) / 100, energyRate, confirmed, ...(tariff.type === 'REGULAR' ? { regular: true } : {}) };
 }
 
 async function readTariffs(keys, fetcher) {
@@ -113,34 +113,44 @@ export function createNearbyCharging(config, fetcher = fetch, clock = Date.now) 
         const groups = p.availabilities ?? [];
         const statusAge = now - Date.parse(p.last_updated);
         // Some operators are refreshed by NDW only once a day.
-        const statusKnown = statusAge >= 0 && statusAge < 86400000 && typeof p.open === 'boolean';
+        const statusKnown = statusAge >= 0 && statusAge < 86400000;
         const available = groups.some(group => group.available > 0);
-        const status = !statusKnown ? 'unknown' : !p.open ? 'closed' : available ? 'available' :
+        // DOT-NL can report open=false even for street chargers with free connectors.
+        // Use the reported connector count for availability, keeping the age check.
+        const status = !statusKnown ? 'unknown' : available ? 'available' :
           groups.length && groups.every(group => group.available === 0) ? 'occupied' : 'unknown';
         const quotes = [], availableQuotes = [];
         for (const group of groups) {
           if (group.connector_type !== 'IEC_62196_T2' || !['AC1', 'AC2', 'AC3'].includes(group.power_type)) continue;
+          const groupQuotes = [];
           for (const id of group.tariff_ids ?? []) {
             const tariff = clock() < expires ? tariffCache.get(tariffKey(p.cpo_id, id)) : null;
             const quote = chargingQuote(tariff, group.power_max, now, config.vat ?? 21);
             if (!quote) continue;
             quotes.push(quote);
-            if (status === 'available' && group.available > 0 && quote.confirmed) availableQuotes.push(quote);
+            if (quote.confirmed && quote.energyRate != null) groupQuotes.push(quote);
           }
+          const cheapest = groupQuotes.sort(byCost)[0];
+          if (status === 'available' && group.available > 0 && cheapest)
+            availableQuotes.push({ quote: cheapest, free: group.available });
         }
         quotes.sort((a, b) => Number(b.confirmed) - Number(a.confirmed) || byCost(a, b));
-        availableQuotes.sort(byCost);
+        availableQuotes.sort((a, b) => byCost(a.quote, b.quote));
+        const offer = availableQuotes[0]?.quote;
+        const free = offer ? availableQuotes.filter(({ quote }) =>
+          quote.cost === offer.cost && quote.energyRate === offer.energyRate && quote.regular === offer.regular)
+          .reduce((sum, group) => sum + group.free, 0) : 0;
         return {
           name: String(p.address || p.operator_name || id || '').slice(0, 88),
-          distance: Math.round(distance), status, quote: availableQuotes[0] ?? quotes[0] ?? null,
-          availableQuote: availableQuotes[0] ?? null,
+          distance: Math.round(distance), status, quote: offer ?? quotes[0] ?? null,
+          availableQuote: offer, free,
         };
       });
       stations.sort((a, b) => a.distance - b.distance);
       const best = stations.filter(row => row.availableQuote)
         .sort((a, b) => byCost(a.availableQuote, b.availableQuote))[0];
-      return { ...base, status: 'ok', stations: stations.map(({ availableQuote, ...station }) => station),
-        best: best ? { distance: best.distance, cost: best.availableQuote.cost } : null };
+      return { ...base, status: 'ok', stations: stations.map(({ availableQuote, free, ...station }) => station),
+        best: best ? { name: best.name, distance: best.distance, free: best.free, cost: best.availableQuote.cost, energyRate: best.availableQuote.energyRate } : null };
     } catch {
       return { ...base, status: 'unavailable' };
     }

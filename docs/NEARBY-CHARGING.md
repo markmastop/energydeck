@@ -28,10 +28,13 @@ Rows with a status timestamp older than 24 hours show an unknown status.
 
 ## What the comparison shows
 
-The home screen offers the cheapest free Type 2 AC connector when the estimated
+The green arrow by the car and the row on Home show the cheapest free Type 2 AC connector when the estimated
 session costs less than the same energy at today's current home tariff. It
-requires a DOT-NL location reported open, a free compatible connector and an
-explicit ad hoc tariff with known VAT on non-zero components. The web Energy
+requires a compatible connector reported free and a regular operator or ad hoc
+tariff with known VAT on non-zero components. The row shows the number of free
+connectors at that rate, the address, the kWh price and the session savings.
+The connector count can indicate availability even when the DOT-NL opening flag
+is false. The regular tariff is labelled as such in the details. The web Energy
 page shows every reported location inside the radius. On ESP, open Elec and tap
 **Chargers** for the same list, five entries per page.
 

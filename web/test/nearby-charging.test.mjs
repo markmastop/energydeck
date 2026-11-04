@@ -29,15 +29,15 @@ test('includes energy, start fees, time rounding and VAT in the 20 kWh quote', (
 test('chooses the cheapest confirmed free connector and keeps other in-radius stations visible', async () => {
   const features = [
     point('near', 20, { ids: ['near'] }),
-    point('cheaper', 50, { ids: ['far'] }),
+    point('cheaper', 50, { ids: ['far'], open: false, available: 2 }),
     point('occupied', 40, { ids: ['cheap'], available: 0 }),
-    point('closed', 60, { ids: ['cheap'], open: false }),
+    point('other occupied', 60, { ids: ['cheap'], open: false, available: 0 }),
     point('unconfirmed', 70, { ids: ['unspecified'] }),
     point('unpriced', 80),
     point('stale', 90, { ids: ['cheap'], updated: now - 86400001 }),
     point('outside', 210, { ids: ['cheap'] }),
   ];
-  const tariffs = [tariff('near', 0.5), tariff('far', 0.3), tariff('cheap', 0.1),
+  const tariffs = [tariff('near', 0.5), tariff('far', 0.3, 'REGULAR'), tariff('cheap', 0.1),
     tariff('unspecified', 0.1, null), { ...tariff('far', 0.05), party_id: 'OTHER' }];
   let requests = 0;
   const load = createNearbyCharging({ latitude: 52, longitude: 5 }, async url => {
@@ -46,11 +46,13 @@ test('chooses the cheapest confirmed free connector and keeps other in-radius st
   }, () => now);
   const result = await load();
   assert.equal(result.radius, 200);
-  assert.deepEqual(result.best, { distance: 50, cost: 7.26 });
+  assert.deepEqual(result.best, { name: 'cheaper', distance: 50, free: 2, cost: 7.26, energyRate: 0.363 });
   assert.equal(result.stations.length, 7);
   const stations = Object.fromEntries(result.stations.map(row => [row.name, row]));
   assert.equal(stations.occupied.status, 'occupied');
-  assert.equal(stations.closed.status, 'closed');
+  assert.equal(stations.cheaper.status, 'available');
+  assert.equal(stations.cheaper.quote.regular, true);
+  assert.equal(stations['other occupied'].status, 'occupied');
   assert.equal(stations.unconfirmed.quote.confirmed, false);
   assert.equal(stations.unpriced.quote, null);
   assert.equal(stations.stale.status, 'unknown');

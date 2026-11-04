@@ -5,9 +5,14 @@ globals:
   - id: nearby_charging_best_cost
     type: float
     initial_value: 'NAN'
-  - id: nearby_charging_best_distance
+  - id: nearby_charging_best_name
+    type: std::string
+  - id: nearby_charging_best_free
     type: int
     initial_value: '0'
+  - id: nearby_charging_best_rate
+    type: float
+    initial_value: 'NAN'
   - id: nearby_charging_fetched
     type: uint32_t
     initial_value: '0'
@@ -47,11 +52,22 @@ script:
           const float home = now.is_valid() && prices.start <= now.timestamp && q >= 0 && q < prices.count
               ? prices.values[q] * sample_kwh / 100.0f : NAN;
           const float saving = std::round((home - id(nearby_charging_best_cost)) * 100) / 100.0f;
-          if (id(nearby_charging_fetched) != 0 && millis() - id(nearby_charging_fetched) < 90000 &&
-              id(detail_page_open) == 0 && !id(music_page_open) && saving > 0) {
-            set_text_fmt(id(nearby_charging_home), "${nearby_charging_saving}", id(nearby_charging_best_distance), saving);
+          const bool cheaper = id(nearby_charging_fetched) != 0 && millis() - id(nearby_charging_fetched) < 90000 &&
+              saving > 0 && id(nearby_charging_best_free) > 0 && std::isfinite(id(nearby_charging_best_rate));
+          if (cheaper) {
+            lv_obj_clear_flag(id(nearby_charging_icon)->obj, LV_OBJ_FLAG_HIDDEN);
+            char rate[24], savings[24];
+            snprintf(rate, sizeof(rate), "%.2f", id(nearby_charging_best_rate));
+            snprintf(savings, sizeof(savings), "%.2f", saving);
+            for (auto *amount : {rate, savings})
+              for (auto *ch = amount; *ch; ++ch)
+                if (*ch == '.') *ch = "${nearby_charging_decimal}"[0];
+            set_text_fmt(id(nearby_charging_home), id(nearby_charging_best_free) == 1 ?
+                "${nearby_charging_saving_one}" : "${nearby_charging_saving}", id(nearby_charging_best_free),
+                id(nearby_charging_best_name).c_str(), rate, savings);
             lv_obj_clear_flag(id(nearby_charging_home), LV_OBJ_FLAG_HIDDEN);
           } else {
+            lv_obj_add_flag(id(nearby_charging_icon)->obj, LV_OBJ_FLAG_HIDDEN);
             lv_obj_add_flag(id(nearby_charging_home), LV_OBJ_FLAG_HIDDEN);
           }
           if (id(detail_page_open) != 1 || lv_obj_has_flag(id(nearby_charging_panel), LV_OBJ_FLAG_HIDDEN)) return;
@@ -128,7 +144,9 @@ script:
                         if (page < 0 || page >= pages) return false;
                         id(nearby_charging_page) = page;
                         id(nearby_charging_best_cost) = root["best"]["cost"] | NAN;
-                        id(nearby_charging_best_distance) = root["best"]["distance"] | 0;
+                        id(nearby_charging_best_name) = root["best"]["name"] | "";
+                        id(nearby_charging_best_free) = root["best"]["free"] | 0;
+                        id(nearby_charging_best_rate) = root["best"]["energyRate"] | NAN;
                         id(nearby_charging_fetched) = millis();
                         auto rows = root["stations"].as<JsonArray>();
                         set_text_fmt(id(nearby_charging_status), rows.size() ? "${nearby_charging_radius}" : "${nearby_charging_empty}", root["radius"] | 200);
@@ -155,7 +173,8 @@ script:
                           set_text_fmt(names[i], "%d m | %s", row["distance"] | 0, row["name"] | "");
                           const float cost = row["quote"]["cost"] | NAN;
                           const float rate = row["quote"]["energyRate"] | NAN;
-                          const char *kind = (row["quote"]["confirmed"] | false) ? "${nearby_charging_adhoc}" : "${nearby_charging_unconfirmed}";
+                          const char *kind = !(row["quote"]["confirmed"] | false) ? "${nearby_charging_unconfirmed}" :
+                              (row["quote"]["regular"] | false) ? "${nearby_charging_regular}" : "${nearby_charging_adhoc}";
                           if (!std::isfinite(cost))
                             set_text_fmt(costs[i], "%s | %s", state, "${nearby_charging_unknown_price}");
                           else if (std::isfinite(rate))

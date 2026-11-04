@@ -1,7 +1,9 @@
 {
   "nl": {
     "nearbyCharging": "Laadpalen in de buurt",
-    "nearbyChargingSaving": "Laadpaal op {distance} m · {saving} goedkoper",
+    "nearbyChargingSaving": "{count} vrije plaatsen bij {name} ({rate}/kWh) scheelt {saving}",
+    "nearbyChargingSavingOne": "1 vrije plaats bij {name} ({rate}/kWh) scheelt {saving}",
+    "nearbyChargingRegular": "Regulier tarief",
     "nearbyChargingHome": "Thuis nu {now} · Goedkoopste geplande venster {later}",
     "nearbyChargingRadius": "Binnen {radius} m hemelsbreed",
     "nearbyChargingEmpty": "Geen laadpalen binnen {radius} m",
@@ -309,7 +311,9 @@
   },
   "en": {
     "nearbyCharging": "Nearby charging",
-    "nearbyChargingSaving": "Charger {distance} m away · save {saving}",
+    "nearbyChargingSaving": "{count} free spots at {name} ({rate}/kWh) · save {saving}",
+    "nearbyChargingSavingOne": "1 free spot at {name} ({rate}/kWh) · save {saving}",
+    "nearbyChargingRegular": "Regular rate",
     "nearbyChargingHome": "Home now {now} · Cheapest planned window {later}",
     "nearbyChargingRadius": "Within {radius} m straight-line distance",
     "nearbyChargingEmpty": "No chargers within {radius} m",

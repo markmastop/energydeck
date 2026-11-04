@@ -40,7 +40,6 @@
           <div class="section-top"><span class="eyebrow" data-i18n="electricityNow"></span><span id="price-source" class="source"></span></div>
           <div class="hero-value"><span id="price-now">—</span><span class="unit">ct/kWh</span></div>
           <p id="price-period" class="muted"></p>
-          <button id="nearby-charging-home" class="quiet nearby-charging-home" type="button" data-open="energy" hidden></button>
           <div id="header-sun-times" class="sun-times"></div>
         </div>
         <div class="header-meters">
@@ -50,12 +49,13 @@
         </div>
         <div class="display-status-icons">
           <button type="button" id="status-heat" data-open="climate" data-i18n-aria="climate"><svg viewBox="0 0 28 28" aria-hidden="true"><path d="M8 23c-7-7 8-9 1-18m5 18c-7-7 8-9 1-18m5 18c-7-7 8-9 1-18"/></svg><span id="status-heat-text"></span></button>
-          <span id="status-car"><svg viewBox="0 0 32 28" aria-hidden="true"><path d="M5 14 9 6h14l4 8v10h-5v-4H10v4H5Zm0 0h22M10 17h1m10 0h1"/></svg><span id="status-car-text"></span></span>
+          <span id="status-car"><svg viewBox="0 0 32 28" aria-hidden="true"><path d="M5 14 9 6h14l4 8v10h-5v-4H10v4H5Zm0 0h22M10 17h1m10 0h1"/></svg><span id="status-car-text"></span><svg id="nearby-charging-icon" viewBox="0 0 16 16" role="img" data-i18n-aria="nearbyCharging" hidden><path d="M8 2v11m-4-4 4 4 4-4"/></svg></span>
           <span id="status-battery"><svg viewBox="0 0 32 28" aria-hidden="true"><path d="M3 6h23v16H3Zm23 5h3v6h-3"/><rect id="status-battery-fill" x="6" y="9" width="0" height="10"/></svg><span id="status-battery-text"></span></span>
         </div>
       </section>
       <p id="notice" class="notice" role="status" hidden></p>
       <section id="page-overview" class="dashboard-grid">
+          <button id="nearby-charging-home" class="panel nearby-charging-home" type="button" data-open="energy" hidden></button>
         <div class="energy-overview">
           <section class="chart-panel panel" aria-labelledby="prices-title">
             <div class="section-top"><h2 id="prices-title" data-i18n="prices"></h2><div class="segmented" role="group" data-i18n-aria="priceDay"><button id="today" type="button" aria-pressed="true" data-i18n="today"></button><button id="tomorrow" type="button" aria-pressed="false" data-i18n="tomorrow"></button></div></div>

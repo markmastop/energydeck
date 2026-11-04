@@ -83,6 +83,21 @@
       - {x: 20, y: 1}
 
 - line:
+    id: nearby_charging_icon
+    x: 24
+    y: 28
+    hidden: true
+    clickable: false
+    line_color: 0x62D98A
+    line_width: 2
+    points:
+      - {x: 4, y: 0}
+      - {x: 4, y: 11}
+      - {x: 0, y: 7}
+      - {x: 4, y: 11}
+      - {x: 8, y: 7}
+
+- line:
     id: status_battery_0
     x: 1
     y: 48

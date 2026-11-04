@@ -1,0 +1,148 @@
+import { Readable } from 'node:stream';
+import { pipeline } from 'node:stream/promises';
+import { createGunzip } from 'node:zlib';
+import { JSONParser } from '@streamparser/json';
+import { boundedFetch, singleFlight } from './net.mjs';
+
+const locationsUrl = 'https://dotnl.ndw.nu/api/rest/geojson/dynamic-road-status/charge-point-data/v1/features';
+const tariffsUrl = 'https://opendata.ndw.nu/charging_point_tariffs_ocpi.json.gz';
+const earthRadius = 6371000;
+const sessionKwh = 20;
+const maxAcKw = 11;
+const radians = degrees => degrees * Math.PI / 180;
+const tariffKey = (party, id) => JSON.stringify([party, id]);
+const localDate = new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Amsterdam' });
+
+export function chargingQuote(tariff, watts, now, fallbackVat) {
+  if (tariff?.currency !== 'EUR' || ![null, undefined, 'AD_HOC_PAYMENT'].includes(tariff.type) ||
+      tariff.min_price || tariff.max_price || tariff.elements?.length !== 1) return null;
+  const seconds = sessionKwh / Math.min(watts / 1000, maxAcKw) * 3600;
+  const until = now + seconds * 1000;
+  if (!(seconds > 0 && Number.isFinite(seconds))) return null;
+  if (tariff.start_date_time && !(Date.parse(tariff.start_date_time) <= now) ||
+      tariff.end_date_time && !(Date.parse(tariff.end_date_time) > until)) return null;
+  const { price_components: components, restrictions } = tariff.elements[0] ?? {};
+  // Date bounds can be checked for the whole session. Conditional or tiered
+  // pricing requires a full OCPI calculation, so leave those quotes unknown.
+  if (restrictions && (Object.entries(restrictions).some(([key, value]) =>
+    value != null && key !== 'start_date' && key !== 'end_date') ||
+    restrictions.start_date && localDate.format(now) < restrictions.start_date ||
+    restrictions.end_date && localDate.format(until) >= restrictions.end_date)) return null;
+  if (!Array.isArray(components) || !components.length) return null;
+  let cost = 0, energyRate = null, confirmed = tariff.type === 'AD_HOC_PAYMENT';
+  const types = new Set();
+  for (const { type, price, vat, step_size: step } of components) {
+    if (!Number.isFinite(price) || price < 0 || !Number.isInteger(step) || step < 1 ||
+        vat != null && (!Number.isFinite(vat) || vat < 0) || types.has(type)) return null;
+    types.add(type);
+    if (price && vat == null) confirmed = false;
+    const gross = price * (1 + (vat ?? fallbackVat) / 100);
+    if (type === 'ENERGY') {
+      energyRate = gross;
+      cost += gross * Math.ceil(sessionKwh * 1000 / step) * step / 1000;
+    } else if (type === 'TIME') {
+      cost += gross * Math.ceil(seconds / step) * step / 3600;
+    } else if (type === 'FLAT') cost += gross;
+    else if (type !== 'PARKING_TIME' || price !== 0) return null;
+  }
+  return { cost: Math.round(cost * 100) / 100, energyRate, confirmed };
+}
+
+async function readTariffs(keys, fetcher) {
+  const response = await fetcher(tariffsUrl, { signal: AbortSignal.timeout(25000), redirect: 'error' });
+  if (!response.ok || !response.body) throw new Error('NDW tariffs unavailable');
+  const matches = new Map();
+  const parser = new JSONParser({ paths: ['$.*'], keepStack: false });
+  parser.onValue = ({ value }) => {
+    const key = tariffKey(value.party_id, value.id);
+    if (keys.has(key)) matches.set(key, value);
+  };
+  await pipeline(Readable.fromWeb(response.body), createGunzip(), async source => {
+    let size = 0;
+    for await (const chunk of source) {
+      size += chunk.length;
+      if (size > 192 * 1024 * 1024) throw new Error('NDW tariffs too large');
+      parser.write(chunk);
+    }
+    if (!parser.isEnded) parser.end();
+  });
+  return matches;
+}
+
+function distanceFrom(latitude, longitude, lat, lon) {
+  const h = Math.sin(radians(lat - latitude) / 2) ** 2 +
+    Math.cos(radians(latitude)) * Math.cos(radians(lat)) * Math.sin(radians(lon - longitude) / 2) ** 2;
+  return 2 * earthRadius * Math.asin(Math.min(1, Math.sqrt(h)));
+}
+
+const byCost = (a, b) => a.cost - b.cost;
+export function createNearbyCharging(config, fetcher = fetch, clock = Date.now) {
+  const { latitude, longitude, chargingRadius: radius = 200 } = config;
+  let tariffCache = new Map(), requestedKeys = new Set(), retryAt = 0, expires = 0;
+  return singleFlight(async () => {
+    const base = { radius, sessionKwh, stations: [], best: null };
+    if (config.demo || !Number.isFinite(latitude) || !Number.isFinite(longitude) ||
+        Math.abs(latitude) >= 89 || Math.abs(longitude) > 180) return { ...base, status: 'unconfigured' };
+    try {
+      const latDelta = radius / earthRadius * 180 / Math.PI;
+      const lonDelta = latDelta / Math.cos(radians(latitude));
+      const bbox = [longitude - lonDelta, latitude - latDelta, longitude + lonDelta, latitude + latDelta]
+        .map(value => value.toFixed(7)).join(',');
+      const { body } = await boundedFetch(`${locationsUrl}?bbox=${bbox}`, {}, fetcher, 2 * 1024 * 1024);
+      const { features } = JSON.parse(body);
+      if (!Array.isArray(features) || features.length >= 1000) throw new Error('Incomplete NDW locations');
+      const nearby = features.flatMap(({ id, geometry, properties }) => {
+        const [lon, lat] = geometry?.coordinates ?? [];
+        if (!properties || !Number.isFinite(lat) || !Number.isFinite(lon)) return [];
+        const distance = distanceFrom(latitude, longitude, lat, lon);
+        return distance <= radius ? [{ id, properties, distance }] : [];
+      });
+      const keys = new Set(nearby.flatMap(({ properties: p }) =>
+        (p.availabilities ?? []).flatMap(group => (group.tariff_ids ?? []).map(id => tariffKey(p.cpo_id, id)))));
+      const now = clock();
+      if (keys.size && now >= retryAt && (now >= expires || [...keys].some(key => !requestedKeys.has(key)))) {
+        try {
+          tariffCache = await readTariffs(keys, fetcher);
+          requestedKeys = keys;
+          expires = clock() + 3600000;
+        } catch {
+          retryAt = clock() + 60000;
+        }
+      }
+      const stations = nearby.map(({ id, properties: p, distance }) => {
+        const groups = p.availabilities ?? [];
+        const statusAge = now - Date.parse(p.last_updated);
+        // Some operators are refreshed by NDW only once a day.
+        const statusKnown = statusAge >= 0 && statusAge < 86400000 && typeof p.open === 'boolean';
+        const available = groups.some(group => group.available > 0);
+        const status = !statusKnown ? 'unknown' : !p.open ? 'closed' : available ? 'available' :
+          groups.length && groups.every(group => group.available === 0) ? 'occupied' : 'unknown';
+        const quotes = [], availableQuotes = [];
+        for (const group of groups) {
+          if (group.connector_type !== 'IEC_62196_T2' || !['AC1', 'AC2', 'AC3'].includes(group.power_type)) continue;
+          for (const id of group.tariff_ids ?? []) {
+            const tariff = clock() < expires ? tariffCache.get(tariffKey(p.cpo_id, id)) : null;
+            const quote = chargingQuote(tariff, group.power_max, now, config.vat ?? 21);
+            if (!quote) continue;
+            quotes.push(quote);
+            if (status === 'available' && group.available > 0 && quote.confirmed) availableQuotes.push(quote);
+          }
+        }
+        quotes.sort((a, b) => Number(b.confirmed) - Number(a.confirmed) || byCost(a, b));
+        availableQuotes.sort(byCost);
+        return {
+          name: String(p.address || p.operator_name || id || '').slice(0, 88),
+          distance: Math.round(distance), status, quote: availableQuotes[0] ?? quotes[0] ?? null,
+          availableQuote: availableQuotes[0] ?? null,
+        };
+      });
+      stations.sort((a, b) => a.distance - b.distance);
+      const best = stations.filter(row => row.availableQuote)
+        .sort((a, b) => byCost(a.availableQuote, b.availableQuote))[0];
+      return { ...base, status: 'ok', stations: stations.map(({ availableQuote, ...station }) => station),
+        best: best ? { distance: best.distance, cost: best.availableQuote.cost } : null };
+    } catch {
+      return { ...base, status: 'unavailable' };
+    }
+  }, 60000, clock);
+}

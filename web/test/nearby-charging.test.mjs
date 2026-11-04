@@ -1,0 +1,77 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { gzipSync } from 'node:zlib';
+import { chargingQuote, createNearbyCharging } from '../nearby-charging.mjs';
+import { configuration } from '../data.mjs';
+import { createApp } from '../server.mjs';
+
+const now = Date.parse('2026-11-04T12:00:00Z');
+const energy = (price, vat = 21) => ({ type: 'ENERGY', price, vat, step_size: 1 });
+const tariff = (id, price, type = 'AD_HOC_PAYMENT') => ({
+  id, type, party_id: 'CPO', currency: 'EUR', elements: [{ price_components: [energy(price)] }],
+});
+const point = (name, meters, { open = true, available = 1, ids = [], updated = now } = {}) => ({
+  id: name,
+  geometry: { coordinates: [5, 52 + meters / 111195] },
+  properties: { address: name, cpo_id: 'CPO', open, last_updated: new Date(updated).toISOString(),
+    availabilities: [{ connector_type: 'IEC_62196_T2', power_type: 'AC3', power_max: 11000, available, tariff_ids: ids }] },
+});
+
+test('includes energy, start fees, time rounding and VAT in the 20 kWh quote', () => {
+  const t = tariff('one', 0.3);
+  t.elements[0].price_components.push({ type: 'FLAT', price: 1, vat: 21, step_size: 1 },
+    { type: 'TIME', price: 1, vat: 21, step_size: 3600 });
+  assert.deepEqual(chargingQuote(t, 11000, now, 21), { cost: 10.89, energyRate: 0.363, confirmed: true });
+  t.elements[0].restrictions = { min_duration: 600 };
+  assert.equal(chargingQuote(t, 11000, now, 21), null);
+});
+
+test('chooses the cheapest confirmed free connector and keeps other in-radius stations visible', async () => {
+  const features = [
+    point('near', 20, { ids: ['near'] }),
+    point('cheaper', 50, { ids: ['far'] }),
+    point('occupied', 40, { ids: ['cheap'], available: 0 }),
+    point('closed', 60, { ids: ['cheap'], open: false }),
+    point('unconfirmed', 70, { ids: ['unspecified'] }),
+    point('unpriced', 80),
+    point('stale', 90, { ids: ['cheap'], updated: now - 86400001 }),
+    point('outside', 210, { ids: ['cheap'] }),
+  ];
+  const tariffs = [tariff('near', 0.5), tariff('far', 0.3), tariff('cheap', 0.1),
+    tariff('unspecified', 0.1, null), { ...tariff('far', 0.05), party_id: 'OTHER' }];
+  let requests = 0;
+  const load = createNearbyCharging({ latitude: 52, longitude: 5 }, async url => {
+    requests++;
+    return url.endsWith('.gz') ? new Response(gzipSync(JSON.stringify(tariffs))) : Response.json({ features });
+  }, () => now);
+  const result = await load();
+  assert.equal(result.radius, 200);
+  assert.deepEqual(result.best, { distance: 50, cost: 7.26 });
+  assert.equal(result.stations.length, 7);
+  const stations = Object.fromEntries(result.stations.map(row => [row.name, row]));
+  assert.equal(stations.occupied.status, 'occupied');
+  assert.equal(stations.closed.status, 'closed');
+  assert.equal(stations.unconfirmed.quote.confirmed, false);
+  assert.equal(stations.unpriced.quote, null);
+  assert.equal(stations.stale.status, 'unknown');
+  assert.deepEqual(await load(), result);
+  assert.equal(requests, 2);
+});
+
+test('device token grants access to the paginated charging read only', async t => {
+  const token = 'a'.repeat(64);
+  const config = configuration({ ENERGYDECK_WEB_ACCESS_CODE: '001122', ENERGYDECK_CHARGING_DISPLAY_TOKEN: token,
+    ENERGYDECK_CHARGING_RADIUS_M: '300', ENERGYDECK_WEB_DEMO: 'true' });
+  const stations = Array.from({ length: 12 }, (_, distance) => ({ name: 'Station', distance }));
+  const server = createApp(config, { nearbyCharging: async () => ({ radius: config.chargingRadius, stations, status: 'ok' }) });
+  t.after(() => server.close());
+  await new Promise((resolve, reject) => server.listen(0, '127.0.0.1', resolve).once('error', reject));
+  const base = `http://127.0.0.1:${server.address().port}`;
+  const device = '/api/display/nearby-charging?page=2';
+  assert.equal((await fetch(base + device)).status, 401);
+  const headers = { Authorization: `Bearer ${token}` };
+  assert.equal((await fetch(base + '/api/dashboard', { headers })).status, 401);
+  const response = await fetch(base + device, { headers });
+  assert.equal(response.status, 200);
+  assert.deepEqual(await response.json(), { radius: 300, status: 'ok', page: 2, pages: 3, stations: stations.slice(10) });
+});

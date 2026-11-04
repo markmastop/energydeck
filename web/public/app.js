@@ -15,6 +15,26 @@ if (!translations[language]) language = navigator.language.startsWith('nl') ? 'n
 let data = null, selected = 'today', busy = false, loginBusy = false, authGeneration = 0;
 let liveRevision = 0, weatherSunshine = null;
 let evActivity = new EvChargingActivity();
+let nearbyCharging = null, nearbyRequestedAt = 0, nearbyReceivedAt = 0, nearbyPending = false;
+async function loadNearbyCharging() {
+  if (document.hidden || nearbyPending || Date.now() - nearbyRequestedAt < 60000) return;
+  nearbyPending = true;
+  nearbyRequestedAt = Date.now();
+  const generation = authGeneration;
+  try {
+    const response = await api('/api/nearby-charging');
+    if (generation !== authGeneration) return;
+    if (response.status === 401) { showLogin(); return; }
+    if (!response.ok) throw new Error('nearby charging');
+    const next = await response.json();
+    if (generation === authGeneration) { nearbyCharging = next; nearbyReceivedAt = Date.now(); }
+  } catch {
+    if (generation === authGeneration) nearbyCharging = { status: 'unavailable' };
+  } finally {
+    nearbyPending = false;
+    if (generation === authGeneration && data) render();
+  }
+}
 const live = createLiveUpdates({
   onDashboard(next) { liveRevision++; data = next; showDashboard(); render(); },
   onUnavailable() { liveRevision++; unavailable(); },
@@ -61,6 +81,8 @@ function showLogin() {
   data = null;
   evActivity = new EvChargingActivity();
   batteryHistory=null; batteryHistoryAt=0;
+  nearbyCharging = null;
+  nearbyRequestedAt = 0;
   details.reset();
   $('login').hidden = false;
   $('loading').hidden = true;
@@ -117,6 +139,7 @@ function priceSource(day) {
   return day.source === 'homey' ? 'Homey' : day.source === 'epexprijzen' ? 'EpexPrijzen.nl' : t('unknownSource');
 }
 function render() {
+  loadNearbyCharging();
   if(data?.status!=='offline') loadBatteryHistory();
   evActivity.observe(data.charger,Date.parse(data.updatedAt)/1000);
   data.battery.history=batteryHistory;
@@ -183,13 +206,47 @@ function render() {
   text('updated', data.updatedAt ? `${t('updated')} ${time(data.updatedAt)} · EnergyDeck` : 'EnergyDeck');
   const nextDate=new Date(`${localDate(now)}T12:00:00Z`);nextDate.setUTCDate(nextDate.getUTCDate()+1);
   const nextPrices=data.prices.tomorrow?.date===nextDate.toISOString().slice(0,10)?data.prices.tomorrow:null;
-  const ev=evChargingState(evChargingPlan([today,nextPrices]),now.getTime()/1000);
+  const evPlan = evChargingPlan([today, nextPrices]);
+  const ev=evChargingState(evPlan,now.getTime()/1000);
+  renderNearbyCharging(today?.values[quarter], evPlan, now);
   const evDay=stamp=>localDate(new Date(stamp*1000))===localDate(now)?t('today'):new Intl.DateTimeFormat(language==='nl'?'nl-NL':'en-GB',{timeZone:'Europe/Amsterdam',day:'2-digit',month:'2-digit'}).format(new Date(stamp*1000));
   // Timing is price advice, independent of the charger's current session status.
   const timing=ev.window?`${evDay(ev.window.from)} ${time(ev.window.from*1000)}–${localDate(new Date(ev.window.from*1000))===localDate(new Date(ev.window.until*1000))?'':evDay(ev.window.until)+' '}${time(ev.window.until*1000)}`:null;
   text('ev-plan-status',ev.state==='unknown'?t('evPlanUnknown'):timing || t('evPlanWait'));
   drawChart(today, quarter);
   details.dashboard(data);
+}
+function renderNearbyCharging(currentPrice, plan, now) {
+  const euro = value => `€ ${format(value, 2)}`;
+  const status = nearbyCharging?.status ?? 'loading';
+  const kwh = nearbyCharging?.sessionKwh ?? 20;
+  const home = Number.isFinite(currentPrice) ? currentPrice * kwh / 100 : NaN;
+  const best = nearbyCharging?.best;
+  const saving = best ? Math.round((home - best.cost) * 100) / 100 : NaN;
+  $('nearby-charging-home').hidden = !(status === 'ok' && Date.now() - nearbyReceivedAt < 90000 && saving > 0);
+  text('nearby-charging-home', saving > 0
+    ? t('nearbyChargingSaving').replace('{distance}', best.distance).replace('{saving}', euro(saving)) : '');
+  const future = plan.windows.filter(window => window.from > now.getTime() / 1000)
+    .reduce((best, window) => !best || window.cost < best.cost ? window : best, null);
+  const later = future ? euro(future.cost / 24 * kwh / 100) : '—';
+  text('nearby-charging-summary', t('nearbyChargingHome').replace('{now}', Number.isFinite(home) ? euro(home) : '—').replace('{later}', later));
+  const stations = nearbyCharging?.stations ?? [];
+  const statusText = status === 'ok'
+    ? t(stations.length ? 'nearbyChargingRadius' : 'nearbyChargingEmpty').replace('{radius}', nearbyCharging.radius)
+    : t(`nearbyCharging_${status}`);
+  text('nearby-charging-status', statusText);
+  const list = $('nearby-charging-list');
+  list.replaceChildren(...stations.map(({ name, distance, status, quote }) => {
+    const row = document.createElement('li');
+    const title = document.createElement('strong');
+    title.textContent = `${name} · ${distance} m`;
+    const detail = document.createElement('span');
+    const amount = quote ? [euro(quote.cost), quote.energyRate != null ? `${euro(quote.energyRate)}/kWh` : '',
+      t(quote.confirmed ? 'nearbyChargingAdHoc' : 'nearbyChargingUnconfirmed')].filter(Boolean).join(' · ') : t('nearbyChargingUnknownPrice');
+    detail.textContent = `${t(`nearbyCharging_${status}`)} · ${amount}`;
+    row.append(title, detail);
+    return row;
+  }));
 }
 function svgNode(tag, attributes, label) {
   const node = document.createElementNS('http://www.w3.org/2000/svg', tag);
@@ -325,9 +382,15 @@ $('logout').addEventListener('click', async () => {
 $('refresh').addEventListener('click', refresh);
 for (const day of ['today', 'tomorrow']) $(day).addEventListener('click', () => { selected = day; if (data) render(); });
 const details = initializeDetails({ api, t, format, time, svgNode, onUnauthorized: showLogin, onRefresh: refresh, onSunshine(series) { weatherSunshine = series; if (data) render(); } });
+$('nearby-charging-home').addEventListener('click', () => $('nearby-charging').scrollIntoView());
 translate();
 await refresh();
-setInterval(() => { if (data && !document.hidden && !live.connected) refresh(); }, 15000);
+setInterval(() => {
+  if (data && !document.hidden) {
+    loadNearbyCharging();
+    if (!live.connected) refresh();
+  }
+}, 15000);
 document.addEventListener('visibilitychange', () => {
   if (document.hidden) live.stop();
   else if (data) refresh();

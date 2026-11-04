@@ -3,6 +3,7 @@ import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import { configuration, createDataService } from './data.mjs';
+import { createNearbyCharging } from './nearby-charging.mjs';
 import { createExtrasService } from './extras.mjs';
 import { createSonosService } from './sonos.mjs';
 import { AppError } from './net.mjs';
@@ -36,12 +37,13 @@ const staticFiles = new Map([
   ['/sw.js', ['sw.js', 'text/javascript; charset=utf-8']],
 ]);
 
-export function createApp(config, { service = createDataService(config), extras = createExtrasService(config), sonos = createSonosService(config), clock = Date.now, liveOptions } = {}) {
+export function createApp(config, { service = createDataService(config), extras = createExtrasService(config), sonos = createSonosService(config), clock = Date.now, liveOptions, nearbyCharging = createNearbyCharging(config) } = {}) {
   const sessions = new Map();
   const live = createDashboardStream(config, service, key => (sessions.get(key) || 0) > clock(), liveOptions);
   const attempts = new Map();
   const controlAttempts = new Map();
   const secret = digest(config.accessCode);
+  const displaySecret = config.chargingDisplayToken ? digest(config.chargingDisplayToken) : null;
   const cookieName = config.secureCookie ? '__Host-energydeck' : 'energydeck';
   let globalAttempts = { count: 0, until: 0 };
   const cookie = (token, age) => `${cookieName}=${token}; Path=/; HttpOnly; SameSite=Strict; Max-Age=${age}${config.secureCookie ? '; Secure' : ''}`;
@@ -126,6 +128,16 @@ export function createApp(config, { service = createDataService(config), extras 
         res.setHeader('Set-Cookie', cookie(token, sessionLife / 1000));
         return reply(res, 200, { ok: true });
       }
+      if (req.method === 'GET' && url.pathname === '/api/display/nearby-charging') {
+        const token = req.headers.authorization || '';
+        if (!displaySecret || !/^Bearer [a-f0-9]{64}$/i.test(token) ||
+            !timingSafeEqual(displaySecret, digest(token.slice(7)))) return reply(res, 401, { error: 'unauthorized' });
+        const { stations, ...summary } = await nearbyCharging();
+        const pages = Math.max(1, Math.ceil(stations.length / 5));
+        const requested = Number(url.searchParams.get('page'));
+        const page = Number.isSafeInteger(requested) ? Math.max(0, Math.min(requested, pages - 1)) : 0;
+        return reply(res, 200, { ...summary, page, pages, stations: stations.slice(page * 5, page * 5 + 5) });
+      }
       if (url.pathname.startsWith('/api/')) {
         const key = session(req);
         if (!key) return reply(res, 401, { error: 'unauthorized' });
@@ -151,6 +163,7 @@ export function createApp(config, { service = createDataService(config), extras 
         if (url.pathname === '/api/dashboard') return reply(res, 200, await service.get());
         if (url.pathname === '/api/battery/history') return reply(res, 200, await extras.batteryHistory());
         if (url.pathname === '/api/history') return reply(res, 200, await extras.history());
+        if (url.pathname === '/api/nearby-charging') return reply(res, 200, await nearbyCharging());
         if (url.pathname === '/api/weather') return reply(res, 200, await extras.weather());
         if (url.pathname === '/api/sonos') return reply(res, 200, await sonos.get(url.searchParams.get('room') || '', url.searchParams.get('favorites') === 'true', url.searchParams.get('combined') === 'true', url.searchParams.get('queue') === 'true'));
         if (/^\/api\/sonos\/artwork\/[a-f0-9]{64}$/.test(url.pathname)) {

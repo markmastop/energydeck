@@ -1,0 +1,159 @@
+obj:
+  id: nearby_charging_panel
+  x: 14
+  y: 207
+  width: 452
+  height: 578
+  hidden: true
+  scrollable: false
+  pad_all: 0
+  bg_color: 0x18231E
+  bg_opa: COVER
+  text_color: 0xEEF6F0
+  border_color: 0x34463C
+  widgets:
+    - label:
+        x: 14
+        y: 12
+        text: "${nearby_charging_title}"
+        text_font: montserrat_20
+    - label:
+        id: nearby_charging_home_costs
+        x: 14
+        y: 46
+        width: 420
+        text: ""
+    - label:
+        id: nearby_charging_status
+        x: 14
+        y: 96
+        width: 420
+        text: "${nearby_charging_loading}"
+        text_color: 0xA9B8AE
+    - label:
+        x: 14
+        y: 477
+        width: 420
+        text_font: montserrat_12
+        text: "${nearby_charging_note}"
+    - label:
+        id: nearby_charging_name_0
+        x: 14
+        y: 133
+        width: 420
+        long_mode: DOT
+        text: ""
+    - label:
+        id: nearby_charging_cost_0
+        x: 14
+        y: 157
+        width: 420
+        long_mode: DOT
+        text_font: montserrat_12
+        text_color: 0xA9B8AE
+        text: ""
+    - label:
+        id: nearby_charging_name_1
+        x: 14
+        y: 200
+        width: 420
+        long_mode: DOT
+        text: ""
+    - label:
+        id: nearby_charging_cost_1
+        x: 14
+        y: 224
+        width: 420
+        long_mode: DOT
+        text_font: montserrat_12
+        text_color: 0xA9B8AE
+        text: ""
+    - label:
+        id: nearby_charging_name_2
+        x: 14
+        y: 267
+        width: 420
+        long_mode: DOT
+        text: ""
+    - label:
+        id: nearby_charging_cost_2
+        x: 14
+        y: 291
+        width: 420
+        long_mode: DOT
+        text_font: montserrat_12
+        text_color: 0xA9B8AE
+        text: ""
+    - label:
+        id: nearby_charging_name_3
+        x: 14
+        y: 334
+        width: 420
+        long_mode: DOT
+        text: ""
+    - label:
+        id: nearby_charging_cost_3
+        x: 14
+        y: 358
+        width: 420
+        long_mode: DOT
+        text_font: montserrat_12
+        text_color: 0xA9B8AE
+        text: ""
+    - label:
+        id: nearby_charging_name_4
+        x: 14
+        y: 401
+        width: 420
+        long_mode: DOT
+        text: ""
+    - label:
+        id: nearby_charging_cost_4
+        x: 14
+        y: 425
+        width: 420
+        long_mode: DOT
+        text_font: montserrat_12
+        text_color: 0xA9B8AE
+        text: ""
+    - button:
+        id: nearby_charging_previous
+        x: 14
+        y: 524
+        width: 62
+        height: 42
+        state:
+          disabled: true
+        on_click:
+          - lambda: |-
+              if (id(refresh_nearby_charging).is_running()) return;
+              id(nearby_charging_page) += -1;
+              id(refresh_nearby_charging).execute();
+        widgets:
+          - label:
+              align: CENTER
+              text: "<"
+    - button:
+        id: nearby_charging_next
+        x: 374
+        y: 524
+        width: 62
+        height: 42
+        state:
+          disabled: true
+        on_click:
+          - lambda: |-
+              if (id(refresh_nearby_charging).is_running()) return;
+              id(nearby_charging_page) += 1;
+              id(refresh_nearby_charging).execute();
+        widgets:
+          - label:
+              align: CENTER
+              text: ">"
+    - label:
+        id: nearby_charging_page_label
+        x: 104
+        y: 537
+        width: 244
+        text_align: CENTER
+        text: ""

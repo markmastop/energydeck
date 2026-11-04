@@ -1,0 +1,172 @@
+globals:
+  - id: nearby_charging_page
+    type: int
+    initial_value: '0'
+  - id: nearby_charging_best_cost
+    type: float
+    initial_value: 'NAN'
+  - id: nearby_charging_best_distance
+    type: int
+    initial_value: '0'
+  - id: nearby_charging_fetched
+    type: uint32_t
+    initial_value: '0'
+
+interval:
+  - interval: 1min
+    startup_delay: 15s
+    then:
+      - script.execute: refresh_nearby_charging
+  - interval: 1s
+    then:
+      - script.execute: render_nearby_charging_costs
+
+script:
+  - id: show_nearby_charging
+    then:
+      - lambda: lv_obj_clear_flag(id(nearby_charging_panel), LV_OBJ_FLAG_HIDDEN);
+      - script.execute: refresh_nearby_charging
+
+  - id: toggle_nearby_charging
+    then:
+      - lambda: |-
+          if (lv_obj_has_flag(id(nearby_charging_panel), LV_OBJ_FLAG_HIDDEN))
+            id(show_nearby_charging).execute();
+          else
+            lv_obj_add_flag(id(nearby_charging_panel), LV_OBJ_FLAG_HIDDEN);
+
+  - id: render_nearby_charging_costs
+    then:
+      - lambda: |-
+          using namespace esphome::ui_performance;
+          const auto now = id(energydeck_time).now();
+          const auto &prices = id(battery_detail_prices);
+          const int q = prices.quarter(now.timestamp);
+          // The all-in series is in cents/kWh. The sample session uses 20 metered kWh.
+          constexpr float sample_kwh = 20.0f;
+          const float home = now.is_valid() && prices.start <= now.timestamp && q >= 0 && q < prices.count
+              ? prices.values[q] * sample_kwh / 100.0f : NAN;
+          const float saving = std::round((home - id(nearby_charging_best_cost)) * 100) / 100.0f;
+          if (id(nearby_charging_fetched) != 0 && millis() - id(nearby_charging_fetched) < 90000 &&
+              id(detail_page_open) == 0 && !id(music_page_open) && saving > 0) {
+            set_text_fmt(id(nearby_charging_home), "${nearby_charging_saving}", id(nearby_charging_best_distance), saving);
+            lv_obj_clear_flag(id(nearby_charging_home), LV_OBJ_FLAG_HIDDEN);
+          } else {
+            lv_obj_add_flag(id(nearby_charging_home), LV_OBJ_FLAG_HIDDEN);
+          }
+          if (id(detail_page_open) != 1 || lv_obj_has_flag(id(nearby_charging_panel), LV_OBJ_FLAG_HIDDEN)) return;
+          float best_window = INFINITY;
+          const auto &plan = id(ev_charging_plan);
+          for (size_t i = 0; now.is_valid() && i < plan.window_count; ++i) {
+            const auto &window = plan.windows[i];
+            if (window.from > now.timestamp) best_window = std::min(best_window, window.cost);
+          }
+          char current[24] = "--", later[24] = "--";
+          if (std::isfinite(home)) snprintf(current, sizeof(current), "EUR %.2f", home);
+          if (std::isfinite(best_window)) {
+            // The existing EV plan stores market EUR/kWh summed over its 24 quarters.
+            const float average = best_window / energydeck::EvChargingPlan::QUARTERS;
+            const float gross = (average + ${energy_tax_ex_vat_ct}f / 100.0f) *
+                (1 + ${vat_percent}f / 100.0f) + ${supplier_fee_incl_vat_ct}f / 100.0f;
+            snprintf(later, sizeof(later), "EUR %.2f", gross * sample_kwh);
+          }
+          set_text_fmt(id(nearby_charging_home_costs), "%s %s\n%s %s",
+              "${nearby_charging_home_now}", current, "${nearby_charging_home_later}", later);
+
+  - id: clear_nearby_charging
+    parameters:
+      message: string
+    then:
+      - lambda: |-
+          using esphome::ui_performance::set_text;
+          id(nearby_charging_best_cost) = NAN;
+          id(nearby_charging_page) = 0;
+          set_text(id(nearby_charging_status), message.c_str());
+          set_text(id(nearby_charging_page_label), "");
+          lv_obj_add_state(id(nearby_charging_previous), LV_STATE_DISABLED);
+          lv_obj_add_state(id(nearby_charging_next), LV_STATE_DISABLED);
+          for (auto *label : {id(nearby_charging_name_0), id(nearby_charging_name_1), id(nearby_charging_name_2),
+                              id(nearby_charging_name_3), id(nearby_charging_name_4), id(nearby_charging_cost_0),
+                              id(nearby_charging_cost_1), id(nearby_charging_cost_2), id(nearby_charging_cost_3),
+                              id(nearby_charging_cost_4)}) set_text(label, "");
+
+  - id: refresh_nearby_charging
+    mode: single
+    then:
+      - if:
+          condition:
+            lambda: |-
+              const std::string url = "${charging_web_url}";
+              return (url.rfind("http://", 0) == 0 || url.rfind("https://", 0) == 0) &&
+                  std::string("${charging_display_token}").size() == 64;
+          then:
+            - background_http.get:
+                url: !lambda |-
+                  std::string url = "${charging_web_url}";
+                  if (url.back() == '/') url.pop_back();
+                  return url + "/api/display/nearby-charging?page=" + std::to_string(id(nearby_charging_page));
+                request_headers:
+                  Authorization: "Bearer ${charging_display_token}"
+                capture_response: true
+                max_response_buffer_size: 8192
+                on_error:
+                  - script.execute:
+                      id: clear_nearby_charging
+                      message: "${nearby_charging_unavailable}"
+                on_response:
+                  - lambda: |-
+                      using namespace esphome::ui_performance;
+                      bool valid = response->status_code == 200 && json::parse_json(body, [&](JsonObject root) -> bool {
+                        const std::string status = root["status"] | "";
+                        if (status == "unconfigured") {
+                          id(clear_nearby_charging).execute("${nearby_charging_unconfigured}");
+                          return true;
+                        }
+                        if (status != "ok" || !root["stations"].is<JsonArray>()) return false;
+                        const int pages = root["pages"] | 1;
+                        const int page = root["page"] | 0;
+                        if (page < 0 || page >= pages) return false;
+                        id(nearby_charging_page) = page;
+                        id(nearby_charging_best_cost) = root["best"]["cost"] | NAN;
+                        id(nearby_charging_best_distance) = root["best"]["distance"] | 0;
+                        id(nearby_charging_fetched) = millis();
+                        auto rows = root["stations"].as<JsonArray>();
+                        set_text_fmt(id(nearby_charging_status), rows.size() ? "${nearby_charging_radius}" : "${nearby_charging_empty}", root["radius"] | 200);
+                        set_text_fmt(id(nearby_charging_page_label), "%d / %d", page + 1, pages);
+                        if (page > 0) lv_obj_clear_state(id(nearby_charging_previous), LV_STATE_DISABLED);
+                        else lv_obj_add_state(id(nearby_charging_previous), LV_STATE_DISABLED);
+                        if (page + 1 < pages) lv_obj_clear_state(id(nearby_charging_next), LV_STATE_DISABLED);
+                        else lv_obj_add_state(id(nearby_charging_next), LV_STATE_DISABLED);
+                        lv_obj_t *names[] = {id(nearby_charging_name_0), id(nearby_charging_name_1), id(nearby_charging_name_2),
+                                             id(nearby_charging_name_3), id(nearby_charging_name_4)};
+                        lv_obj_t *costs[] = {id(nearby_charging_cost_0), id(nearby_charging_cost_1), id(nearby_charging_cost_2),
+                                             id(nearby_charging_cost_3), id(nearby_charging_cost_4)};
+                        for (size_t i = 0; i < 5; ++i) {
+                          if (i >= rows.size()) {
+                            set_text(names[i], "");
+                            set_text(costs[i], "");
+                            continue;
+                          }
+                          const auto row = rows[i];
+                          const std::string availability = row["status"] | "";
+                          const char *state = availability == "available" ? "${nearby_charging_available}" :
+                              availability == "occupied" ? "${nearby_charging_occupied}" :
+                              availability == "closed" ? "${nearby_charging_closed}" : "${nearby_charging_unknown}";
+                          set_text_fmt(names[i], "%d m | %s", row["distance"] | 0, row["name"] | "");
+                          const float cost = row["quote"]["cost"] | NAN;
+                          const float rate = row["quote"]["energyRate"] | NAN;
+                          const char *kind = (row["quote"]["confirmed"] | false) ? "${nearby_charging_adhoc}" : "${nearby_charging_unconfirmed}";
+                          if (!std::isfinite(cost))
+                            set_text_fmt(costs[i], "%s | %s", state, "${nearby_charging_unknown_price}");
+                          else if (std::isfinite(rate))
+                            set_text_fmt(costs[i], "%s | EUR %.2f | EUR %.2f/kWh | %s", state, cost, rate, kind);
+                          else
+                            set_text_fmt(costs[i], "%s | EUR %.2f | %s", state, cost, kind);
+                        }
+                        return true;
+                      });
+                      if (!valid) id(clear_nearby_charging).execute("${nearby_charging_unavailable}");
+          else:
+            - script.execute:
+                id: clear_nearby_charging
+                message: "${nearby_charging_unconfigured}"

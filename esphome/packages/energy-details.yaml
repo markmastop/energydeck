@@ -37,6 +37,7 @@ script:
       - lambda: |-
           id(music_page_open) = false;
           id(detail_page_open) = 1;
+          lv_obj_add_flag(id(nearby_charging_panel), LV_OBJ_FLAG_HIDDEN);
           lv_obj_set_parent(id(shared_energy_header), id(energy_page)->obj);
           lv_obj_set_pos(id(shared_energy_header), 0, 0);
       - script.execute: render_detail_pages

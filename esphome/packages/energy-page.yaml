@@ -56,6 +56,18 @@ widgets:
       text: "${energy_history_subtitle}"
       text_font: montserrat_12
       text_color: 0xA9B8AE
+  - button:
+      x: 322
+      y: 150
+      width: 144
+      height: 34
+      on_click:
+        - script.execute: toggle_nearby_charging
+      widgets:
+        - label:
+            align: CENTER
+            text: "${nearby_charging_tab}"
+            text_font: montserrat_12
   - obj:
       x: 14
       y: 218
@@ -364,3 +376,4 @@ widgets:
       text: "0"
       text_font: montserrat_10
       text_color: 0x82958A
+  - !include nearby-charging-panel.yaml

@@ -24,8 +24,14 @@ export function configuration(env = process.env) {
   if (origin && new URL(origin).protocol === 'https:' && !secureCookie) {
     throw new Error('HTTPS requires ENERGYDECK_WEB_SECURE_COOKIE=true');
   }
+  const chargingRadius = number('ENERGYDECK_CHARGING_RADIUS_M', 200);
+  if (!Number.isInteger(chargingRadius) || chargingRadius < 25 || chargingRadius > 1000)
+    throw new Error('ENERGYDECK_CHARGING_RADIUS_M must be an integer from 25 to 1000');
+  const chargingDisplayToken = env.ENERGYDECK_CHARGING_DISPLAY_TOKEN?.trim() || '';
+  if (chargingDisplayToken && !/^[a-f0-9]{64}$/i.test(chargingDisplayToken))
+    throw new Error('ENERGYDECK_CHARGING_DISPLAY_TOKEN must contain 64 hexadecimal characters');
   return {
-    accessCode, address, origin, secureCookie,
+    chargingRadius, chargingDisplayToken, accessCode, address, origin, secureCookie,
     token: env.HOMEY_TOKEN || '',
     demo: env.ENERGYDECK_WEB_DEMO === 'true',
     demoState: { charging: false },

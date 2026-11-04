@@ -70,6 +70,8 @@ substitutions:
   supplier_fee_incl_vat_ct: !env_var ENERGYDECK_SUPPLIER_FEE_INCL_VAT_CT
   energydeck_latitude: !env_var ENERGYDECK_LATITUDE
   energydeck_longitude: !env_var ENERGYDECK_LONGITUDE
+  charging_web_url: !env_var ENERGYDECK_CHARGING_WEB_URL none
+  charging_display_token: !env_var ENERGYDECK_CHARGING_DISPLAY_TOKEN none
   homey_room_thermostat_1_id: !env_var HOMEY_ROOM_THERMOSTAT_1_ID none
   evohome_zone_1_name: !env_var HOMEY_ROOM_THERMOSTAT_1_NAME Woonkamer
   homey_room_thermostat_2_id: !env_var HOMEY_ROOM_THERMOSTAT_2_ID none
@@ -275,6 +277,7 @@ packages:
   climate: !include packages/climate.yaml
   music: !include packages/music.yaml
   temperature: !include packages/temperature.yaml
+  nearby_charging: !include packages/nearby-charging.yaml
   rain: !include packages/rain.yaml
   dashboard: !include packages/dashboard.yaml
   homey_live: !include packages/homey-live.yaml

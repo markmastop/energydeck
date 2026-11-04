@@ -137,6 +137,25 @@ lvgl:
                   text: "${price_unit}"
                   text_color: 0xA8B5AB
               - label:
+                  id: nearby_charging_home
+                  x: 20
+                  y: 111
+                  width: 220
+                  height: 14
+                  long_mode: DOT
+                  hidden: true
+                  clickable: true
+                  text: ""
+                  text_font: montserrat_10
+                  text_color: 0x62D98A
+                  on_click:
+                    - if:
+                        condition:
+                          lambda: return id(detail_page_open) == 0 && !id(music_page_open);
+                        then:
+                          - script.execute: open_energy_page
+                          - script.execute: show_nearby_charging
+              - label:
                   id: sunrise_label
                   x: 20
                   y: 125

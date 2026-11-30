@@ -1,6 +1,7 @@
 import { AppError, boundedFetch, singleFlight } from './net.mjs';
 import { localDay, chargerState } from './data.mjs';
 import { sunshineSeries } from './public/sunshine.js';
+import { sharedFeedingState } from './public/cat-feeding.js';
 
 const finite = value => typeof value === 'number' && Number.isFinite(value) ? value : null;
 const enabled = id => !!id && id !== 'none';
@@ -151,6 +152,20 @@ export function createExtrasService(config, fetcher = fetch, clock = () => new D
 
   let chargeBusy = false, lastCharge = 0, lastTarget = null;
   return { history, batteryHistory, weather,
+    async catFeeding() {
+      if (config.demo || !enabled(config.catFeedingVariable)) return { shared: false };
+      const response = await homey(`logic/variable/${encodeURIComponent(config.catFeedingVariable)}`);
+      try { return { shared: true, state: sharedFeedingState(JSON.parse(response.value)) }; }
+      catch { throw new AppError('unavailable', 502); }
+    },
+    async updateCatFeeding(body) {
+      if (!['Lieke', 'Saar', 'feed'].includes(body?.action)) throw new AppError('invalidCommand', 400);
+      const flow = config.catFeedingFlows?.[body.action];
+      if (config.demo || !enabled(config.catFeedingVariable) || !enabled(flow))
+        throw new AppError('unconfigured', 503);
+      await homey(`flow/flow/${encodeURIComponent(flow)}/trigger`, { method: 'POST', body: '{}' });
+      return { pending: true };
+    },
     async charge(body) {
       if (body?.confirm !== true) throw new AppError('confirmationRequired', 400);
       if (typeof body.target !== 'boolean') throw new AppError('invalidCommand', 400);

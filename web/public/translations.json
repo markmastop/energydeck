@@ -1,5 +1,7 @@
 {
   "nl": {
+    "catFeedingSyncing": "Opslaan in Homey…",
+    "catFeedingHomeyUnavailable": "Homey-status niet beschikbaar",
     "catFeedingTitle": "Katten voeren vanavond",
     "catFeedingChoose": "Kies wie vandaag voert",
     "catFeedingNext": "Morgen: {name}",
@@ -321,6 +323,8 @@
     "evPlanSummary": "De voordeligste 6 aaneengesloten uren per dag- en nachtperiode. Het prijsadvies garandeert niet dat de auto gaat laden."
   },
   "en": {
+    "catFeedingSyncing": "Saving in Homey…",
+    "catFeedingHomeyUnavailable": "Homey status unavailable",
     "catFeedingTitle": "Feed the cats tonight",
     "catFeedingChoose": "Choose who feeds today",
     "catFeedingNext": "Tomorrow: {name}",

@@ -36,6 +36,12 @@ export function configuration(env = process.env) {
     demo: env.ENERGYDECK_WEB_DEMO === 'true',
     demoState: { charging: false },
     chargeFlow: env.HOMEY_CHARGE_FLOW_ID?.trim() || '',
+    catFeedingVariable: env.HOMEY_CAT_FEEDING_VARIABLE_ID?.trim() || '',
+    catFeedingFlows: {
+      Lieke: env.HOMEY_CAT_FEEDING_LIEKE_FLOW_ID?.trim() || '',
+      Saar: env.HOMEY_CAT_FEEDING_SAAR_FLOW_ID?.trim() || '',
+      feed: env.HOMEY_CAT_FEEDING_FED_FLOW_ID?.trim() || '',
+    },
     controller: env.HOMEY_THERMOSTAT_DEVICE_ID?.trim() || '',
     latitude: env.ENERGYDECK_LATITUDE?.trim() ? number('ENERGYDECK_LATITUDE', null) : null,
     longitude: env.ENERGYDECK_LONGITUDE?.trim() ? number('ENERGYDECK_LONGITUDE', null) : null,

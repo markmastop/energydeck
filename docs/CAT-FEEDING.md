@@ -16,11 +16,33 @@ meal, tap the button from 17:00 onwards. The accent turns green and the card
 shows the local check-off time until midnight. After midnight the other person
 is shown and the new day starts unchecked.
 
-The 5-inch stores the rotation and most recent check-off together using
-ESPHome preferences, committing when a person is selected, a swap is made
-or a meal is checked off. It waits for a valid clock after power-up.
-The web uses local storage in the current browser and can share state between
-tabs on the same origin. The display and web storage are independent.
+## Shared status in Homey
+
+The shared configuration reads the `EnergyDeck Cat Feeding` Logic text variable.
+Its version-1 value contains `anchorDate`, `anchorPerson` and the last confirmed
+`fedAt` timestamp in UTC. Both clients calculate the rotation in
+Europe/Amsterdam. The HomeyScript is the writer and owns the timestamp.
+EnergyDeck starts one of three regular Flows for assigning Lieke, assigning
+Saar or checking off the meal. It displays a check-off only after reading it
+back from Homey. If the read fails, the display reports the unavailable shared
+state and the web disables editing until a successful read.
+
+Create a Logic text variable named `EnergyDeck Cat Feeding` with the initial
+value `{}`, or preserve the existing confirmed plan. Run
+`PYTHONDONTWRITEBYTECODE=1 .venv/bin/python scripts/install-cat-feeding.py --recipient Mark`
+using an installation credential with permission to set up HomeyScript and
+Flows. Copy its four `HOMEY_CAT_FEEDING_*` IDs into the local display build
+environment and the web deployment environment. Normal clients only need
+Logic read and Flow start permissions for this feature. When no shared
+variable is configured, the display uses ESPHome preferences and the web
+uses local browser storage.
+
+Once the household is using the shared state, run the installer with
+`--enable-reminder`. The Homey Flow runs at 20:00 and sends the configured
+recipient a push notification if the day's assigned meal is still unchecked.
+A repeated check-off keeps the original timestamp. Swapping the turn keeps
+the existing check-off. Existing local statuses are independent of the
+initial Homey value and are not automatically imported.
 
 The 5-inch overview has a shorter price chart and tighter spacing.
 The EV charging-window strip and timing, sunshine indicators and battery

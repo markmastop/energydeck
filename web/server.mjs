@@ -142,7 +142,7 @@ export function createApp(config, { service = createDataService(config), extras 
       if (url.pathname.startsWith('/api/')) {
         const key = session(req);
         if (!key) return reply(res, 401, { error: 'unauthorized' });
-        if (req.method === 'POST' && ['/api/charge', '/api/sonos/command'].includes(url.pathname)) {
+        if (req.method === 'POST' && ['/api/charge', '/api/sonos/command', '/api/cat-feeding'].includes(url.pathname)) {
           if (!sameOrigin(req)) return reply(res, 403, { error: 'origin' });
           const now = clock();
           for (const [id, entry] of controlAttempts) if (entry.until <= now) controlAttempts.delete(id);
@@ -151,11 +151,13 @@ export function createApp(config, { service = createDataService(config), extras 
           controlAttempts.set(key, entry);
           let body;
           try { body = await jsonBody(req, 8192); } catch { return reply(res, 400, { error: 'invalidRequest' }); }
-          const result = url.pathname === '/api/charge' ? await extras.charge(body) : await sonos.command(body);
+          const result = url.pathname === '/api/charge' ? await extras.charge(body)
+            : url.pathname === '/api/cat-feeding' ? await extras.updateCatFeeding(body) : await sonos.command(body);
           if (url.pathname === '/api/charge') service.invalidate?.();
           return reply(res, 200, result);
         }
         if (req.method !== 'GET') return reply(res, 405, { error: 'readOnly' });
+        if (url.pathname === '/api/cat-feeding') return reply(res, 200, await extras.catFeeding());
         if (url.pathname === '/api/session') return reply(res, 200, { ok: true });
         if (url.pathname === '/api/events') {
           if (!live.open(res, key)) reply(res, 503, { error: 'streamLimit' });

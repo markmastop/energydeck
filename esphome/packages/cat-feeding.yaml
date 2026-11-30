@@ -1,11 +1,133 @@
+substitutions:
+  homey_cat_feeding_variable: !env_var HOMEY_CAT_FEEDING_VARIABLE_ID none
+  homey_cat_lieke_flow: !env_var HOMEY_CAT_FEEDING_LIEKE_FLOW_ID none
+  homey_cat_saar_flow: !env_var HOMEY_CAT_FEEDING_SAAR_FLOW_ID none
+  homey_cat_fed_flow: !env_var HOMEY_CAT_FEEDING_FED_FLOW_ID none
+
+globals:
+  - id: cat_homey_state
+    type: energydeck::CatFeeding
+  - id: cat_homey_ready
+    type: bool
+    initial_value: 'false'
+  - id: cat_homey_failed
+    type: bool
+    initial_value: 'false'
+  - id: cat_homey_pending
+    type: int
+    initial_value: '0'
+  - id: cat_homey_pending_at
+    type: uint32_t
+    initial_value: '0'
+
 interval:
+  - interval: 12s
+    startup_delay: 2s
+    then:
+      - lambda: |-
+          if (std::string("${homey_cat_feeding_variable}") != "none" &&
+              !std::string("${homey_cat_feeding_variable}").empty() &&
+              !id(sync_cat_feeding).is_running()) id(sync_cat_feeding).execute(0);
   - interval: 1s
     then:
+      - lambda: |-
+          if (id(cat_homey_pending) && !id(sync_cat_feeding).is_running())
+            id(sync_cat_feeding).execute(0);
       - script.execute:
           id: render_cat_feeding
           action: 0
 
 script:
+  - id: sync_cat_feeding
+    mode: single
+    parameters:
+      command: int
+    then:
+      - if:
+          condition:
+            lambda: return command != 0;
+          then:
+            - background_http.post:
+                url: !lambda |-
+                  const char *flow = command == 1 ? "${homey_cat_lieke_flow}" :
+                    command == 2 ? "${homey_cat_saar_flow}" : "${homey_cat_fed_flow}";
+                  return std::string("${homey_address}/api/manager/flow/flow/") + flow + "/trigger";
+                request_headers:
+                  Authorization: "Bearer ${homey_token}"
+                  Content-Type: "application/json"
+                body: "{}"
+            - delay: 800ms
+      - background_http.get:
+          url: "${homey_address}/api/manager/logic/variable/${homey_cat_feeding_variable}"
+          request_headers:
+            Authorization: "Bearer ${homey_token}"
+            Accept: "application/json"
+          capture_response: true
+          max_response_buffer_size: 2048
+          on_error:
+            then:
+              - lambda: |-
+                  id(cat_homey_ready) = false;
+                  if (id(cat_homey_pending) && millis() - id(cat_homey_pending_at) >= 5000) {
+                    id(cat_homey_pending) = 0;
+                    id(cat_homey_failed) = true;
+                  }
+          on_response:
+            then:
+              - lambda: |-
+                  using Feeding = energydeck::CatFeeding;
+                  auto parse_stamp = [](const char *text, size_t length, ESPTime &stamp) {
+                    if (!text || strlen(text) < length || length > 19) return false;
+                    char normalized[20]{};
+                    memcpy(normalized, text, length);
+                    if (length == 19) {
+                      if (normalized[10] != 'T' || text[strlen(text) - 1] != 'Z') return false;
+                      normalized[10] = ' ';
+                    }
+                    if (!ESPTime::strptime(normalized, length, stamp)) return false;
+                    stamp.recalc_timestamp_utc(false);
+                    return stamp.timestamp > 0;
+                  };
+                  Feeding next{};
+                  id(cat_homey_ready) = response->status_code == 200 &&
+                    json::parse_json(body, [&](JsonObject variable) -> bool {
+                      if (!variable["value"].is<std::string>()) return false;
+                      return json::parse_json(variable["value"].as<std::string>(), [&](JsonObject state) -> bool {
+                        if (state.size() == 0) return true;
+                        if ((state["version"] | 0) != 1) return false;
+                        const std::string person = state["anchorPerson"] | "";
+                        ESPTime anchor{};
+                        const auto *date = state["anchorDate"].as<const char *>();
+                        if (!date || strlen(date) != 10 || !parse_stamp(date, 10, anchor)) return false;
+                        anchor = ESPTime::from_epoch_utc(anchor.timestamp);
+                        if (person != "Lieke" && person != "Saar") return false;
+                        next.assign(Feeding::calendar_day(anchor.year, anchor.day_of_year),
+                          person == "Lieke" ? Feeding::LIEKE : Feeding::SAAR);
+                        if (!state["fedAt"].isNull()) {
+                          ESPTime fed{};
+                          if (!parse_stamp(state["fedAt"].as<const char *>(), 19, fed)) return false;
+                          fed = ESPTime::from_epoch_local(fed.timestamp);
+                          next.fed_day = Feeding::calendar_day(fed.year, fed.day_of_year);
+                          next.fed_minute = fed.hour * 60 + fed.minute;
+                        }
+                        return true;
+                      });
+                    });
+                  if (id(cat_homey_ready)) id(cat_homey_state) = next;
+                  // The HTTP trigger acknowledges starting the Flow. Only the
+                  // subsequent shared state can confirm the user's change.
+                  const int pending = id(cat_homey_pending);
+                  if (pending) {
+                    const auto now = id(energydeck_time).now();
+                    const auto day = Feeding::calendar_day(now.year, now.day_of_year);
+                    const bool confirmed = id(cat_homey_ready) &&
+                      (pending == 4 ? next.fed_day == day : next.person(day) == pending);
+                    if (confirmed || millis() - id(cat_homey_pending_at) >= 5000) {
+                      id(cat_homey_pending) = 0;
+                      id(cat_homey_failed) = !confirmed;
+                    }
+                  }
+
   - id: render_cat_feeding
     parameters:
       action: int
@@ -26,7 +148,23 @@ script:
           const uint16_t minute = now.hour * 60 + now.minute;
           constexpr int SWAP = 3;
           constexpr int CHECK_OFF = 4;
-          if (now.is_valid() && action) {
+          const std::string variable = "${homey_cat_feeding_variable}";
+          const bool shared = !variable.empty() && variable != "none";
+          if (shared && now.is_valid() && action && id(cat_homey_ready) &&
+              !id(cat_homey_pending) && !id(sync_cat_feeding).is_running()) {
+            const auto person = id(cat_homey_state).person(day);
+            const int command = action == SWAP && person != Feeding::UNSET ? Feeding::other(person) : action;
+            const std::string flow = command == Feeding::LIEKE ? "${homey_cat_lieke_flow}" :
+              command == Feeding::SAAR ? "${homey_cat_saar_flow}" : "${homey_cat_fed_flow}";
+            if (flow.empty() || flow == "none") id(cat_homey_failed) = true;
+            else {
+              id(cat_homey_pending) = command;
+              id(cat_homey_pending_at) = millis();
+              id(cat_homey_failed) = false;
+              id(sync_cat_feeding).execute(command);
+            }
+          }
+          if (!shared && now.is_valid() && action) {
             auto next = feeding;
             const auto person = next.person(day);
             bool changed = false;
@@ -57,11 +195,13 @@ script:
               lv_obj_set_height(button, compact ? 30 : 47);
           }
 
-          const auto person = now.is_valid() ? feeding.person(day) : Feeding::UNSET;
-          const bool choose = now.is_valid() && person == Feeding::UNSET;
+          const auto &display_state = shared ? id(cat_homey_state) : feeding;
+          const bool ready = now.is_valid() && (!shared || id(cat_homey_ready));
+          const auto person = ready ? display_state.person(day) : Feeding::UNSET;
+          const bool choose = ready && person == Feeding::UNSET && !id(cat_homey_pending);
           const bool assigned = person != Feeding::UNSET;
-          const auto status = assigned ? feeding.status(day, minute) : Feeding::NEUTRAL;
-          const bool can_feed = status == Feeding::DUE || status == Feeding::OVERDUE;
+          const auto status = assigned ? display_state.status(day, minute) : Feeding::NEUTRAL;
+          const bool can_feed = !id(cat_homey_pending) && (status == Feeding::DUE || status == Feeding::OVERDUE);
           static constexpr uint32_t accents[] = {0x617064, 0xF29A38, 0xEA665F, 0x62D98A};
           set_style_bg_color(id(cat_feeding_accent), lv_color_hex(accents[status]), LV_PART_MAIN);
           auto visible = [](lv_obj_t *widget, bool show) {
@@ -79,9 +219,11 @@ script:
           } else {
             set_text(id(cat_feeding_hint), choose ? "${cat_feeding_choose}" : "${cat_feeding_clock}");
           }
-          if (save_failed) set_text(id(cat_feeding_hint), "${cat_feeding_save_failed}");
+          if (id(cat_homey_pending)) set_text(id(cat_feeding_hint), "${cat_feeding_syncing}");
+          else if (shared && !id(cat_homey_ready)) set_text(id(cat_feeding_hint), "${cat_feeding_homey_unavailable}");
+          else if (save_failed || id(cat_homey_failed)) set_text(id(cat_feeding_hint), "${cat_feeding_save_failed}");
           if (status == Feeding::FED)
-            set_text_fmt(id(cat_feeding_time), "${cat_feeding_fed_at}", feeding.fed_minute / 60, feeding.fed_minute % 60);
+            set_text_fmt(id(cat_feeding_time), "${cat_feeding_fed_at}", display_state.fed_minute / 60, display_state.fed_minute % 60);
 
 lvgl:
   pages:

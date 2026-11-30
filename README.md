@@ -317,7 +317,7 @@ ENERGYDECK_BACKLIGHT_WAKE_DURATION_S=30
 - [Sonos Integration Architecture](docs/SONOS.md) — UPnP/SOAP protocol details, queue guards, embedded station artwork, and zero-cloud direct control.
 - [Homey Pro Integration](docs/HOMEY.md) — Local Web API token, rate limits, device schemas, and price bridging.
 - [Multi-room Climate Setup](docs/CLIMATE.md) — Configuring an EvoTouch controller and up to 9 Evohome zones.
-- [Cat Feeding](docs/CAT-FEEDING.md) — evening rota and check-off on the 5-inch display and web overview.
+- [Cat Feeding](docs/CAT-FEEDING.md) — evening rota and check-off on both displays and the web overview.
 - [Rain Radar & Weather](docs/RAIN.md) — Buienradar 2-hour rain forecast and Open-Meteo temperature integration.
 - [Performance & Memory Architecture](docs/PERFORMANCE.md) — PSRAM heap routing, LVGL partial rendering, and benchmark diagnostics.
 - [Development & Contribution Guidelines](AGENTS.md) — Working agreements, code style, and Git commit policies.

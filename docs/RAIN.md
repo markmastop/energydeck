@@ -14,7 +14,7 @@ The provider code is converted using `10^((code - 109) / 32)`; code zero is expl
 
 ## Weather data and attribution
 
-The 5-inch display shows the weather credits on the Climate page below the
+Both displays show the weather credits on the Climate page below the
 same forecast. The web retains linked credits alongside the forecast on the
 overview and Climate pages.
 

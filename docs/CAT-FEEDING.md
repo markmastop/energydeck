@@ -1,7 +1,7 @@
 # Cat feeding
 
-The 5-inch CrowPanel and web overview have a compact card above the Today and
-Tomorrow energy price tabs. On the display, the card extends upward for
+Both CrowPanel displays and the web overview have a compact card above the
+Today and Tomorrow energy price tabs. On the display, the card extends upward for
 larger touch targets while the nearby charging recommendation is hidden.
 On first use, select the person who is responsible for today's evening meal.
 Both choices are available and no initial person is configured. The card shows
@@ -25,8 +25,9 @@ The shared configuration reads the `EnergyDeck Cat Feeding` Logic text variable.
 Its version-1 value contains `anchorDate`, `anchorPerson` and the last confirmed
 `fedAt` timestamp in UTC. Both clients calculate the rotation in
 Europe/Amsterdam. The HomeyScript is the writer and owns the timestamp.
-EnergyDeck starts one of three regular Flows for assigning Lieke, assigning
-Saar or checking off the meal. It displays a check-off only after reading it
+Both displays and the web use the same Homey variable, so a confirmed change
+appears on all of them. EnergyDeck starts one of three regular Flows for
+assigning Lieke, assigning Saar or checking off the meal. It displays a check-off only after reading it
 back from Homey. If the read fails, the display reports the unavailable shared
 state and the web disables editing until a successful read.
 
@@ -47,7 +48,7 @@ A repeated check-off keeps the original timestamp. Swapping the turn keeps
 the existing check-off. Existing local statuses are independent of the
 initial Homey value and are not automatically imported.
 
-The 5-inch overview has a shorter price chart and tighter spacing.
+The display overview has a shorter price chart and tighter spacing.
 The EV charging-window strip and timing, sunshine indicators and battery
 legend remain visible. The display's weather credits are on the Climate
 page. See [Weather data and attribution](RAIN.md).

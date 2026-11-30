@@ -32,7 +32,7 @@ interval:
     then:
       - lambda: |-
           if (id(cat_homey_pending) && !id(sync_cat_feeding).is_running())
-            id(sync_cat_feeding).execute(0);
+            id(sync_cat_feeding).execute(id(cat_homey_pending_at) ? 0 : id(cat_homey_pending));
       - script.execute:
           id: render_cat_feeding
           action: 0
@@ -47,6 +47,7 @@ script:
           condition:
             lambda: return command != 0;
           then:
+            - lambda: id(cat_homey_pending_at) = millis();
             - background_http.post:
                 url: !lambda |-
                   const char *flow = command == 1 ? "${homey_cat_lieke_flow}" :
@@ -56,6 +57,14 @@ script:
                   Authorization: "Bearer ${homey_token}"
                   Content-Type: "application/json"
                 body: "{}"
+                on_response:
+                  then:
+                    - lambda: |-
+                        if (response->status_code < 200 || response->status_code >= 300)
+                          ESP_LOGW("cat_feeding", "Homey rejected the action (HTTP %d)", response->status_code);
+                on_error:
+                  then:
+                    - logger.log: {level: WARN, tag: cat_feeding, format: "Homey action could not be sent"}
             - delay: 800ms
       - background_http.get:
           url: "${homey_address}/api/manager/logic/variable/${homey_cat_feeding_variable}"
@@ -68,7 +77,8 @@ script:
             then:
               - lambda: |-
                   id(cat_homey_ready) = false;
-                  if (id(cat_homey_pending) && millis() - id(cat_homey_pending_at) >= 5000) {
+                  if (id(cat_homey_pending) && id(cat_homey_pending_at) &&
+                      millis() - id(cat_homey_pending_at) >= 5000) {
                     id(cat_homey_pending) = 0;
                     id(cat_homey_failed) = true;
                   }
@@ -117,7 +127,7 @@ script:
                   // The HTTP trigger acknowledges starting the Flow. Only the
                   // subsequent shared state can confirm the user's change.
                   const int pending = id(cat_homey_pending);
-                  if (pending) {
+                  if (pending && id(cat_homey_pending_at)) {
                     const auto now = id(energydeck_time).now();
                     const auto day = Feeding::calendar_day(now.year, now.day_of_year);
                     const bool confirmed = id(cat_homey_ready) &&
@@ -150,18 +160,19 @@ script:
           constexpr int CHECK_OFF = 4;
           const std::string variable = "${homey_cat_feeding_variable}";
           const bool shared = !variable.empty() && variable != "none";
-          if (shared && now.is_valid() && action && id(cat_homey_ready) &&
-              !id(cat_homey_pending) && !id(sync_cat_feeding).is_running()) {
+          if (shared && now.is_valid() && action && id(cat_homey_ready) && !id(cat_homey_pending)) {
             const auto person = id(cat_homey_state).person(day);
             const int command = action == SWAP && person != Feeding::UNSET ? Feeding::other(person) : action;
             const std::string flow = command == Feeding::LIEKE ? "${homey_cat_lieke_flow}" :
               command == Feeding::SAAR ? "${homey_cat_saar_flow}" : "${homey_cat_fed_flow}";
             if (flow.empty() || flow == "none") id(cat_homey_failed) = true;
             else {
+              // Keep the tap if a refresh is still running. The interval sends
+              // it when idle, and the confirmation timer only starts on send.
               id(cat_homey_pending) = command;
-              id(cat_homey_pending_at) = millis();
+              id(cat_homey_pending_at) = 0;
               id(cat_homey_failed) = false;
-              id(sync_cat_feeding).execute(command);
+              if (!id(sync_cat_feeding).is_running()) id(sync_cat_feeding).execute(command);
             }
           }
           if (!shared && now.is_valid() && action) {

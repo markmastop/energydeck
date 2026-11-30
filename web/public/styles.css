@@ -910,7 +910,7 @@ footer {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 8px 14px;
+  gap: 8px 20px;
   padding: 8px 14px 8px 24px;
 }
 .cat-feeding::before {
@@ -928,6 +928,14 @@ footer {
 .cat-feeding h2 { font-size: 14px; margin: 0; }
 .cat-feeding-hint { font-size: 12px; margin: 3px 0 0; }
 .cat-feeding :is(button, .cat-feeding-time) { min-height: 44px; }
-.cat-feeding-name { touch-action: manipulation; user-select: none; }
+.cat-feeding .cat-feeding-name {
+  padding-inline: 8px;
+  border-color: transparent;
+  background: transparent;
+  font-size: 22px;
+  touch-action: manipulation;
+  user-select: none;
+}
+.cat-feeding-done:disabled { color: var(--muted); }
 .cat-feeding > :is(.cat-feeding-choices, .cat-feeding-done, .cat-feeding-time) { margin-inline-start: auto; }
 .cat-feeding-time { align-content: center; color: #62d98a; font-size: 13px; }

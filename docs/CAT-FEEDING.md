@@ -12,9 +12,10 @@ On the web, keyboard activation of the name also swaps the turn.
 The schedule follows Europe/Amsterdam calendar days, including daylight saving.
 The accent at the left of the card is neutral until 17:00, orange from 17:00
 and red from 19:00 if the meal has not been marked as fed. To check off the
-meal, tap the button from 17:00 onwards. The accent turns green and the card
-shows the local check-off time until midnight. After midnight the other person
-is shown and the new day starts unchecked.
+meal, tap **Done**. The button is visible during the day and becomes active
+at 17:00. After check-off, the accent turns green and the card shows the
+local check-off time until midnight. The next calendar day starts unchecked
+with the other person assigned.
 
 ## Shared status in Homey
 

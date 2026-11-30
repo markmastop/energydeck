@@ -211,10 +211,14 @@ script:
           visible(id(cat_feeding_lieke), choose);
           visible(id(cat_feeding_saar), choose);
           visible(id(cat_feeding_name), assigned);
-          visible(id(cat_feeding_done), can_feed);
+          visible(id(cat_feeding_done), assigned && status != Feeding::FED);
+          if (can_feed) lv_obj_remove_state(id(cat_feeding_done), LV_STATE_DISABLED);
+          else lv_obj_add_state(id(cat_feeding_done), LV_STATE_DISABLED);
+          set_text(id(cat_feeding_done_caption), status == Feeding::NEUTRAL
+            ? "${cat_feeding_check_wait}" : "${cat_feeding_check}");
           visible(id(cat_feeding_time), status == Feeding::FED);
           if (assigned) {
-            set_text(id(cat_feeding_name), person == Feeding::LIEKE ? "Lieke" : "Saar");
+            set_text(id(cat_feeding_person_text), person == Feeding::LIEKE ? "Lieke" : "Saar");
             set_text_fmt(id(cat_feeding_hint), "${cat_feeding_next}", person == Feeding::LIEKE ? "Saar" : "Lieke");
           } else {
             set_text(id(cat_feeding_hint), choose ? "${cat_feeding_choose}" : "${cat_feeding_clock}");
@@ -267,22 +271,27 @@ lvgl:
                   text: "${cat_feeding_clock}"
                   text_color: 0xA9B8AE
                   text_font: montserrat_10
-              - label:
+              - button:
                   id: cat_feeding_name
-                  x: 182
+                  x: 194
                   align: LEFT_MID
-                  width: 84
+                  width: 100
                   height: 34
-                  pad_top: 8
-                  text_font: montserrat_16
-                  text_color: 0xEEF6F0
-                  text_align: CENTER
-                  clickable: true
+                  bg_opa: TRANSP
+                  border_width: 0
+                  shadow_width: 0
+                  pad_all: 0
                   hidden: true
                   on_long_press:
                     - script.execute:
                         id: render_cat_feeding
                         action: 3
+                  widgets:
+                    - label:
+                        id: cat_feeding_person_text
+                        align: CENTER
+                        text_font: montserrat_22
+                        text_color: 0xEEF6F0
               - button:
                   id: cat_feeding_lieke
                   x: 262
@@ -337,15 +346,25 @@ lvgl:
                   shadow_width: 0
                   text_color: 0xEEF6F0
                   hidden: true
+                  disabled:
+                    # Override the default light-grey filter on disabled LVGL buttons.
+                    recolor_opa: TRANSP
+                    bg_opa: COVER
+                    bg_color: 0x141C17
+                    border_color: 0x303B34
+                    text_color: 0x98A69D
+                  state:
+                    disabled: true
                   on_short_click:
                     - script.execute:
                         id: render_cat_feeding
                         action: 4
                   widgets:
                     - label:
+                        id: cat_feeding_done_caption
                         align: CENTER
                         text_font: montserrat_12
-                        text: "${cat_feeding_check}"
+                        text: "${cat_feeding_check_wait}"
               - label:
                   id: cat_feeding_time
                   x: 304

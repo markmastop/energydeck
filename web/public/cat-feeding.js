@@ -81,12 +81,14 @@ export function initializeCatFeeding(card, t, api) {
     const canEdit = shared !== null && (shared === false || available) && !updating;
     choices.hidden = Boolean(view.person) || !canEdit;
     name.disabled = !canEdit;
-    done.disabled = !canEdit;
+    const canFeed = view.state === 'due' || view.state === 'overdue';
+    done.disabled = !canEdit || !canFeed;
+    done.textContent = t(view.state === 'neutral' ? 'catFeedingCheckWait' : 'catFeedingCheck');
     name.hidden = !view.person;
     name.textContent = view.person;
     name.setAttribute('aria-label', t('catFeedingSwap').replace('{name}', view.person ?? ''));
     name.title = t('catFeedingHold');
-    done.hidden = view.state !== 'due' && view.state !== 'overdue';
+    done.hidden = !view.person || view.state === 'fed';
     fedAt.hidden = view.state !== 'fed';
     const text = updating ? t('catFeedingSyncing') : saveFailed ? t('catFeedingSaveFailed') :
       (shared !== false && !available) ? t('catFeedingHomeyUnavailable') : view.person

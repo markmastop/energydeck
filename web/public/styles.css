@@ -925,6 +925,8 @@ footer {
 .cat-feeding[data-state="due"] { --cat-feeding-accent: #f29a38; }
 .cat-feeding[data-state="overdue"] { --cat-feeding-accent: #ea665f; }
 .cat-feeding[data-state="fed"] { --cat-feeding-accent: #62d98a; }
+.cat-feeding-copy { display: flex; align-items: center; gap: 8px; }
+.cat-feeding-copy > svg { flex: none; color: var(--muted); }
 .cat-feeding h2 { font-size: 14px; margin: 0; }
 .cat-feeding-hint { font-size: 12px; margin: 3px 0 0; }
 .cat-feeding :is(button, .cat-feeding-time) { min-height: 44px; }

@@ -256,8 +256,46 @@ lvgl:
                   border_width: 0
                   bg_color: 0x617064
                   clickable: false
+              - obj:
+                  x: 21
+                  align: LEFT_MID
+                  width: 24
+                  height: 24
+                  bg_opa: TRANSP
+                  border_width: 0
+                  pad_all: 0
+                  scrollable: false
+                  clickable: false
+                  widgets:
+                    - line:
+                        points:
+                          - {x: 3, y: 12}
+                          - {x: 3, y: 4}
+                          - {x: 8, y: 8}
+                          - {x: 16, y: 8}
+                          - {x: 21, y: 4}
+                          - {x: 21, y: 12}
+                          - {x: 21, y: 15}
+                          - {x: 18, y: 19}
+                          - {x: 12, y: 21}
+                          - {x: 6, y: 19}
+                          - {x: 3, y: 15}
+                          - {x: 3, y: 12}
+                        line_color: 0xA9B8AE
+                        line_width: 2
+                        line_rounded: true
+                    - line:
+                        points: [{x: 8, y: 14}, {x: 9, y: 14}]
+                        line_color: 0xA9B8AE
+                        line_width: 2
+                        line_rounded: true
+                    - line:
+                        points: [{x: 15, y: 14}, {x: 16, y: 14}]
+                        line_color: 0xA9B8AE
+                        line_width: 2
+                        line_rounded: true
               - label:
-                  x: 22
+                  x: 52
                   align: LEFT_MID
                   y: -8
                   text: "${cat_feeding_title}"
@@ -265,7 +303,7 @@ lvgl:
                   text_font: montserrat_14
               - label:
                   id: cat_feeding_hint
-                  x: 22
+                  x: 52
                   align: LEFT_MID
                   y: 8
                   text: "${cat_feeding_clock}"

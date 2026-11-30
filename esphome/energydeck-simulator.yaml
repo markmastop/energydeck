@@ -4,6 +4,7 @@ esphome:
 
 # Change nl.yaml to en.yaml to switch the entire dashboard language.
 substitutions:
+  compact_home: 1
   <<: !include translations/nl.yaml
   homey_address: !env_var HOMEY_ADDRESS
   homey_token: !env_var HOMEY_TOKEN
@@ -76,6 +77,7 @@ touchscreen:
     id: energydeck_touch
 
 packages:
+  cat_feeding: !include packages/cat-feeding.yaml
   energy_details: !include packages/energy-details.yaml
   energy_history: !include packages/energy-history.yaml
   climate: !include packages/climate.yaml

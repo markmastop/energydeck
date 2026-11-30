@@ -903,3 +903,23 @@ footer {
 .charger-panel #charge-button.charge-stop { background:#B94343; border-color:#E86A65; }
 .charger-panel #charge-button.charge-stop:hover:not(:disabled) { background:#C85050; }
 .charger-panel .card-foot>span { max-width:none; text-align:left; }
+
+#page-overview .cat-feeding {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 14px;
+  padding: 10px 14px;
+  background: #182732;
+  border-color: #406581;
+}
+.cat-feeding[data-state="due"] { background: #412a15; border-color: #e6a356; }
+.cat-feeding[data-state="overdue"] { background: #411f23; border-color: #ec7776; }
+.cat-feeding[data-state="fed"] { background: #173524; border-color: #62d98a; }
+.cat-feeding h2 { font-size: 14px; margin: 0; }
+.cat-feeding-hint { font-size: 12px; margin: 3px 0 0; }
+.cat-feeding :is(button, .cat-feeding-time) { min-height: 36px; }
+.cat-feeding-name { touch-action: manipulation; user-select: none; }
+.cat-feeding > :is(.cat-feeding-choices, .cat-feeding-done, .cat-feeding-time) { margin-inline-start: auto; }
+.cat-feeding-time { align-content: center; color: #8de7a9; font-size: 13px; }

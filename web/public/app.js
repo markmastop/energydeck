@@ -1,3 +1,4 @@
+import { initializeCatFeeding } from './cat-feeding.js';
 import { evChargingPlan, evChargingState, EvChargingActivity } from './ev-plan.js';
 import { initializeDetails } from './details.js';
 import { priceWindow, priceQuarter, priceTime } from './charts.js';
@@ -60,6 +61,7 @@ function translate() {
   document.querySelectorAll('[data-i18n-aria]').forEach(node => { node.setAttribute('aria-label', t(node.dataset.i18nAria)); });
   text('language', language === 'nl' ? 'EN' : 'NL');
   $('language').setAttribute('aria-label', t('language'));
+  renderCatFeeding();
   if (data) render();
 }
 let batteryHistory=null, batteryHistoryAt=0, batteryHistoryBusy=false;
@@ -396,6 +398,7 @@ for (const id of ['status-car', 'nearby-charging-home', 'nearby-charging-refresh
     loadNearbyCharging();
   });
 }
+const renderCatFeeding = initializeCatFeeding($('cat-feeding'), t);
 translate();
 await refresh();
 setInterval(() => {

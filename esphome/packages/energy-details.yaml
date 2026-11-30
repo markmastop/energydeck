@@ -53,7 +53,9 @@ script:
           id(detail_tab) = 2;
           // Move the live weather widgets so forecasts and rain keep their cached state.
           lv_obj_set_parent(id(shared_weather_card), id(climate_page)->obj);
+          lv_obj_set_y(id(shared_weather_card), 722);
           lv_obj_set_parent(id(shared_weather_attribution), id(climate_page)->obj);
+          lv_obj_clear_flag(id(shared_weather_attribution), LV_OBJ_FLAG_HIDDEN);
           lv_obj_set_parent(id(shared_energy_header), id(climate_page)->obj);
           lv_obj_set_pos(id(shared_energy_header), 0, 0);
       - script.execute: render_detail_pages
@@ -66,7 +68,9 @@ script:
           if (id(detail_page_open) != 3) id(detail_tab) = id(detail_page_open) == 2 ? 2 : 0;
           id(detail_page_open) = 0;
           lv_obj_set_parent(id(shared_weather_card), id(energydeck_main_page)->obj);
+          lv_obj_set_y(id(shared_weather_card), ${722 - 36 * compact_home});
           lv_obj_set_parent(id(shared_weather_attribution), id(energydeck_main_page)->obj);
+          if (${compact_home}) lv_obj_add_flag(id(shared_weather_attribution), LV_OBJ_FLAG_HIDDEN);
           lv_obj_set_parent(id(shared_energy_header), id(energydeck_main_page)->obj);
           lv_obj_set_pos(id(shared_energy_header), 0, 0);
       - lvgl.page.show: energydeck_main_page

@@ -1,0 +1,181 @@
+interval:
+  - interval: 1s
+    then:
+      - script.execute:
+          id: render_cat_feeding
+          action: 0
+
+script:
+  - id: render_cat_feeding
+    parameters:
+      action: int
+    then:
+      - lambda: |-
+          using Feeding = energydeck::CatFeeding;
+          using namespace esphome::ui_performance;
+          // One preference keeps the rota and check-off together. Commit only user actions.
+          static auto preference = global_preferences->make_preference<Feeding>(0xEDCA7001);
+          static Feeding feeding = [&] {
+            Feeding saved{};
+            preference.load(&saved);
+            return saved;
+          }();
+          static bool save_failed = false;
+          const auto now = id(energydeck_time).now();
+          const auto day = Feeding::calendar_day(now.year, now.day_of_year);
+          const uint16_t minute = now.hour * 60 + now.minute;
+          constexpr int SWAP = 3;
+          constexpr int CHECK_OFF = 4;
+          if (now.is_valid() && action) {
+            auto next = feeding;
+            const auto person = next.person(day);
+            bool changed = false;
+            if (person == Feeding::UNSET && (action == Feeding::LIEKE || action == Feeding::SAAR)) {
+              next.assign(day, static_cast<Feeding::Person>(action));
+              changed = true;
+            } else if (action == SWAP && person != Feeding::UNSET) {
+              next.assign(day, Feeding::other(person));
+              changed = true;
+            } else if (action == CHECK_OFF) {
+              changed = next.feed(day, minute);
+            }
+            if (changed) {
+              feeding = next;
+              save_failed = !preference.save(&feeding) || !global_preferences->sync();
+            }
+          }
+
+          const auto person = now.is_valid() ? feeding.person(day) : Feeding::UNSET;
+          const bool choose = now.is_valid() && person == Feeding::UNSET;
+          const bool assigned = person != Feeding::UNSET;
+          const auto status = assigned ? feeding.status(day, minute) : Feeding::NEUTRAL;
+          const bool can_feed = status == Feeding::DUE || status == Feeding::OVERDUE;
+          static constexpr uint32_t backgrounds[] = {0x182732, 0x412A15, 0x411F23, 0x173524};
+          static constexpr uint32_t borders[] = {0x406581, 0xE6A356, 0xEC7776, 0x62D98A};
+          set_style_bg_color(id(cat_feeding_card), lv_color_hex(backgrounds[status]), LV_PART_MAIN);
+          set_style_border_color(id(cat_feeding_card), lv_color_hex(borders[status]), LV_PART_MAIN);
+          auto visible = [](lv_obj_t *widget, bool show) {
+            if (show) lv_obj_remove_flag(widget, LV_OBJ_FLAG_HIDDEN);
+            else lv_obj_add_flag(widget, LV_OBJ_FLAG_HIDDEN);
+          };
+          visible(id(cat_feeding_lieke), choose);
+          visible(id(cat_feeding_saar), choose);
+          visible(id(cat_feeding_name), assigned);
+          visible(id(cat_feeding_done), can_feed);
+          visible(id(cat_feeding_time), status == Feeding::FED);
+          if (assigned) {
+            set_text(id(cat_feeding_name), person == Feeding::LIEKE ? "Lieke" : "Saar");
+            set_text_fmt(id(cat_feeding_hint), "${cat_feeding_next}", person == Feeding::LIEKE ? "Saar" : "Lieke");
+          } else {
+            set_text(id(cat_feeding_hint), choose ? "${cat_feeding_choose}" : "${cat_feeding_clock}");
+          }
+          if (save_failed) set_text(id(cat_feeding_hint), "${cat_feeding_save_failed}");
+          if (status == Feeding::FED)
+            set_text_fmt(id(cat_feeding_time), "${cat_feeding_fed_at}", feeding.fed_minute / 60, feeding.fed_minute % 60);
+
+lvgl:
+  pages:
+    - id: !extend energydeck_main_page
+      widgets:
+        - obj:
+            id: cat_feeding_card
+            x: 14
+            y: 755
+            width: 452
+            height: 39
+            radius: 8
+            border_width: 1
+            border_color: 0x406581
+            bg_color: 0x182732
+            pad_all: 0
+            scrollable: false
+            widgets:
+              - label:
+                  x: 10
+                  y: 4
+                  text: "${cat_feeding_title}"
+                  text_color: 0xEEF6F0
+                  text_font: montserrat_12
+              - label:
+                  id: cat_feeding_hint
+                  x: 10
+                  y: 21
+                  text: "${cat_feeding_clock}"
+                  text_color: 0xC6D5E0
+                  text_font: montserrat_10
+              - label:
+                  id: cat_feeding_name
+                  x: 182
+                  y: 0
+                  width: 84
+                  height: 37
+                  pad_top: 8
+                  text_font: montserrat_16
+                  text_color: 0xEEF6F0
+                  text_align: CENTER
+                  clickable: true
+                  hidden: true
+                  on_long_press:
+                    - script.execute:
+                        id: render_cat_feeding
+                        action: 3
+              - button:
+                  id: cat_feeding_lieke
+                  x: 262
+                  y: 3
+                  width: 83
+                  height: 31
+                  pad_all: 0
+                  radius: 6
+                  bg_color: 0x294E77
+                  hidden: true
+                  on_short_click:
+                    - script.execute:
+                        id: render_cat_feeding
+                        action: 1
+                  widgets:
+                    - label: {align: CENTER, text: "Lieke"}
+              - button:
+                  id: cat_feeding_saar
+                  x: 352
+                  y: 3
+                  width: 88
+                  height: 31
+                  pad_all: 0
+                  radius: 6
+                  bg_color: 0x294E77
+                  hidden: true
+                  on_short_click:
+                    - script.execute:
+                        id: render_cat_feeding
+                        action: 2
+                  widgets:
+                    - label: {align: CENTER, text: "Saar"}
+              - button:
+                  id: cat_feeding_done
+                  x: 308
+                  y: 3
+                  width: 132
+                  height: 31
+                  pad_all: 0
+                  radius: 6
+                  bg_color: 0x28543A
+                  hidden: true
+                  on_short_click:
+                    - script.execute:
+                        id: render_cat_feeding
+                        action: 4
+                  widgets:
+                    - label:
+                        align: CENTER
+                        text_font: montserrat_12
+                        text: "${cat_feeding_check}"
+              - label:
+                  id: cat_feeding_time
+                  x: 304
+                  y: 10
+                  width: 136
+                  text_align: RIGHT
+                  text_font: montserrat_12
+                  text_color: 0x8DE7A9
+                  hidden: true

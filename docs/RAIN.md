@@ -12,6 +12,21 @@ Source: [Buienradar.nl](https://www.buienradar.nl). [Feed documentation and usag
 
 The provider code is converted using `10^((code - 109) / 32)`; code zero is explicitly dry. Weather temperature and tomorrow's forecast still come from Homey. Tomorrow's weather icon no longer determines the rain message.
 
+## Weather data and attribution
+
+The 5-inch display shows the weather credits on the Climate page below the
+same forecast. The web retains linked credits alongside the forecast on the
+overview and Climate pages.
+
+[Buienradar's free-data conditions](https://www.buienradar.nl/overbuienradar/gratis-weerdata)
+require attribution for non-commercial use and permission for mobile or
+commercial use. [Open-Meteo's licence](https://open-meteo.com/en/licence)
+requires adjacent linked attribution where its data are displayed, a link to
+[CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), and disclosure of
+adaptations. EnergyDeck interpolates temperatures and aggregates sunshine
+intervals for presentation. The dedicated display exposes the credit via its
+Climate page and the clickable links are available in the web app and here.
+
 ## Temperature outlook
 
 The line below the current weather shows the temperature expected three hours after the last refresh. It uses [Open-Meteo](https://open-meteo.com/) hourly temperature forecasts for the same configured coordinates, refreshed every 30 minutes. Six hourly points are requested; interpolation at the refresh UTC time plus three hours handles midnight and daylight-saving transitions. Missing or out-of-range data displays `--°`. Homey's current weather also refreshes every 30 minutes and remains separate from this model forecast. Coordinates are sent to Open-Meteo without Homey credentials.

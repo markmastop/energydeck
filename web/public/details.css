@@ -29,7 +29,7 @@ main { padding-bottom: 100px; }
 .rain-chart text, .detail-page svg text { fill: var(--muted); font-size: 11px; font-family: inherit; }
 .rain-bar { fill: #57b6da; }
 .dry-bar { fill: #2c4437; }
-.weather-sources { display: flex; gap: 12px; font-size: 10px; margin-bottom: 0; }
+.weather-sources { display: flex; flex-wrap: wrap; gap: 4px 12px; font-size: 10px; margin-bottom: 0; }
 .weather-sources a { color: var(--muted); }
 .gas-summary { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; padding: 24px 0 8px; }
 .gas-summary > div { display: flex; flex-direction: column; gap: 8px; }
@@ -303,7 +303,8 @@ dialog p { font-size: 14px; line-height: 1.6; color: var(--muted); }
      Explicit desktop placement keeps the existing phone reading order intact. */
   #page-overview .totals { grid-column:1 / span 2; grid-row:2; grid-template-columns:1fr; }
   #page-overview .weather-panel { grid-column:3 / -1; grid-row:2; align-self:stretch; }
-  #page-overview .climate-panel { grid-column:1 / -1; grid-row:3; }
+  #page-overview .cat-feeding { grid-column:3 / -1; grid-row:3; }
+  #page-overview .climate-panel { grid-column:1 / -1; grid-row:4; }
   #page-overview #price-chart { height:270px; }
   #page-overview .chart-summary > div { gap:4px; }
   #page-overview .rooms { grid-template-columns:repeat(4,minmax(0,1fr)); }

@@ -1,5 +1,14 @@
 {
   "nl": {
+    "catFeedingTitle": "Katten voeren vanavond",
+    "catFeedingChoose": "Kies wie vandaag voert",
+    "catFeedingNext": "Morgen: {name}",
+    "catFeedingCheck": "Afvinken",
+    "catFeedingFedAt": "Gevoerd om {time}",
+    "catFeedingHold": "Houd de naam ingedrukt om de beurt te wisselen",
+    "catFeedingSwap": "Wissel de beurt van {name}",
+    "catFeedingSaveFailed": "Opslaan mislukt",
+    "weatherDataAdapted": "Temperatuur en zonuren bewerkt",
     "nearbyCharging": "Laadpalen in de buurt",
     "nearbyChargingSaving": "{count} vrije plaatsen bij {name} ({rate}/kWh) scheelt {saving}",
     "nearbyChargingSavingOne": "1 vrije plaats bij {name} ({rate}/kWh) scheelt {saving}",
@@ -312,6 +321,15 @@
     "evPlanSummary": "De voordeligste 6 aaneengesloten uren per dag- en nachtperiode. Het prijsadvies garandeert niet dat de auto gaat laden."
   },
   "en": {
+    "catFeedingTitle": "Feed the cats tonight",
+    "catFeedingChoose": "Choose who feeds today",
+    "catFeedingNext": "Tomorrow: {name}",
+    "catFeedingCheck": "Mark as fed",
+    "catFeedingFedAt": "Fed at {time}",
+    "catFeedingHold": "Hold the name to swap turns",
+    "catFeedingSwap": "Swap the turn for {name}",
+    "catFeedingSaveFailed": "Unable to save",
+    "weatherDataAdapted": "Temperature and sunshine data adapted",
     "nearbyCharging": "Nearby charging",
     "nearbyChargingSaving": "{count} free spots at {name} ({rate}/kWh) · save {saving}",
     "nearbyChargingSavingOne": "1 free spot at {name} ({rate}/kWh) · save {saving}",

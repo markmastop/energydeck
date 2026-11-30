@@ -13,6 +13,7 @@ const digest = value => createHash('sha256').update(value).digest();
 const sessionLife = 7 * 24 * 3600 * 1000;
 const staticFiles = new Map([
   ['/', ['index.html', 'text/html; charset=utf-8']],
+  ['/cat-feeding.js', ['cat-feeding.js', 'text/javascript; charset=utf-8']],
   ['/app.js', ['app.js', 'text/javascript; charset=utf-8']],
   ['/styles.css', ['styles.css', 'text/css; charset=utf-8']],
   ['/translations.json', ['translations.json', 'application/json; charset=utf-8']],

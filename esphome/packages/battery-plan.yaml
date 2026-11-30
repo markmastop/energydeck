@@ -190,9 +190,9 @@ script:
             const auto a=ESPTime::from_epoch_local(next->from), b=ESPTime::from_epoch_local(next->until);
             // Only a future starting date needs a date prefix; overnight end times are unambiguous.
             if(a.year == time.year && a.day_of_year == time.day_of_year)
-              set_text_fmt(id(ev_proposal_label), "${ev_proposal_today}", a.hour,a.minute,b.hour,b.minute);
-            else set_text_fmt(id(ev_proposal_label), "${ev_proposal_window}", a.day_of_month,a.month,a.hour,a.minute,b.hour,b.minute);
-          } else set_text(id(ev_proposal_label), "${ev_proposal_unknown}");
+              set_text_fmt(id(ev_proposal_label), ${compact_home} ? "%02d:%02d-%02d:%02d" : "${ev_proposal_today}", a.hour,a.minute,b.hour,b.minute);
+            else set_text_fmt(id(ev_proposal_label), ${compact_home} ? "%02d/%02d %02d:%02d-%02d:%02d" : "${ev_proposal_window}", a.day_of_month,a.month,a.hour,a.minute,b.hour,b.minute);
+          } else set_text(id(ev_proposal_label), ${compact_home} ? "--:--" : "${ev_proposal_unknown}");
           static int previous_known = -1;
           if (previous_known != static_cast<int>(known)) {
             previous_known = known;

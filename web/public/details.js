@@ -241,9 +241,10 @@ export function initializeDetails({ api, t, format, time, svgNode, onUnauthorize
       }
       container.append(svg);
       const sources = node('p', 'weather-sources');
-      for (const [title, url] of [['Buienradar', 'https://www.buienradar.nl'], ['Open-Meteo', 'https://open-meteo.com']]) {
+      for (const [title, url] of [['Buienradar.nl', 'https://www.buienradar.nl'], ['Open-Meteo', 'https://open-meteo.com/'], ['CC BY 4.0', 'https://creativecommons.org/licenses/by/4.0/']]) {
         const a = node('a', '', title); a.href = url; a.target = '_blank'; a.rel = 'noopener noreferrer'; sources.append(a);
       }
+      if (data) sources.append(node('span', '', t('weatherDataAdapted')));
       container.append(sources);
     }
   }

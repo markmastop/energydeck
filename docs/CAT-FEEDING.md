@@ -1,7 +1,8 @@
 # Cat feeding
 
 The 5-inch CrowPanel and web overview have a compact card above the Today and
-Tomorrow energy price tabs.
+Tomorrow energy price tabs. On the display, the card extends upward for
+larger touch targets while the nearby charging recommendation is hidden.
 On first use, select the person who is responsible for today's evening meal.
 Both choices are available and no initial person is configured. The card shows
 today's person and tomorrow's person. Hold today's name to swap the rotation

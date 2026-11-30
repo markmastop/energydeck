@@ -12,8 +12,8 @@ On the web, keyboard activation of the name also swaps the turn.
 The schedule follows Europe/Amsterdam calendar days, including daylight saving.
 The accent at the left of the card is neutral until 17:00, orange from 17:00
 and red from 19:00 if the meal has not been marked as fed. From 18:00 the
-accent alternates between bright and dim once per second until check-off.
-The button border stays steady. The web respects the browser's reduced motion
+accent and button border alternate between bright and dim in sync, once
+per second, until check-off. The web respects the browser's reduced motion
 preference. To check off the meal, tap **Done**. The button is visible during the day and becomes active
 at 17:00. After check-off, the accent turns green and the card shows the
 local check-off time until midnight. The next calendar day starts unchecked

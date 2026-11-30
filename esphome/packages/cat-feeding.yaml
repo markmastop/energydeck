@@ -204,11 +204,11 @@ script:
           const bool open_evening = status == Feeding::DUE || status == Feeding::OVERDUE;
           const bool can_feed = !id(cat_homey_pending) && open_evening;
           static constexpr uint32_t accents[] = {0x617064, 0xFF8500, 0xFF5450, 0x62D98A};
-          // Alternate the accent each second while the action stays steady.
+          // Share the blink phase between the accent and button border.
           const bool dim = open_evening && minute >= 18 * 60 && now.second % 2 == 1;
           const auto accent = dim ? (status == Feeding::OVERDUE ? 0x662A27 : 0x6A3600) : accents[status];
           set_style_bg_color(id(cat_feeding_accent), lv_color_hex(accent), LV_PART_MAIN);
-          set_style_border_color(id(cat_feeding_done), lv_color_hex(open_evening ? accents[status] : 0x34463C),
+          set_style_border_color(id(cat_feeding_done), lv_color_hex(open_evening ? accent : 0x34463C),
             LV_PART_MAIN);
           auto visible = [](lv_obj_t *widget, bool show) {
             if (show) lv_obj_remove_flag(widget, LV_OBJ_FLAG_HIDDEN);

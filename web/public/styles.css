@@ -905,6 +905,7 @@ footer {
 .charger-panel .card-foot>span { max-width:none; text-align:left; }
 
 #page-overview .cat-feeding.panel {
+  --cat-feeding-visible-accent: var(--cat-feeding-accent, #617064);
   position: relative;
   grid-column: 1 / -1;
   display: flex;
@@ -920,21 +921,22 @@ footer {
   width: 5px;
   height: 23px;
   border-radius: 2px;
-  background: var(--cat-feeding-accent, #617064);
+  background: var(--cat-feeding-visible-accent);
 }
-.cat-feeding[data-state="due"] { --cat-feeding-accent: #ff8500; }
-.cat-feeding[data-state="overdue"] { --cat-feeding-accent: #ff5450; }
+.cat-feeding[data-state="due"] { --cat-feeding-accent: #ff8500; --cat-feeding-dim: #6a3600; }
+.cat-feeding[data-state="overdue"] { --cat-feeding-accent: #ff5450; --cat-feeding-dim: #662a27; }
 .cat-feeding[data-state="fed"] { --cat-feeding-accent: #62d98a; }
 .cat-feeding:is([data-state="due"], [data-state="overdue"]) .cat-feeding-done:enabled {
-  border-color: var(--cat-feeding-accent);
+  border-color: var(--cat-feeding-visible-accent);
 }
 @media (prefers-reduced-motion: no-preference) {
-  .cat-feeding[data-attention="true"]::before {
+  .cat-feeding[data-attention="true"] {
     animation: cat-feeding-blink 2s steps(1, end) infinite;
   }
 }
 @keyframes cat-feeding-blink {
-  50% { opacity: .4; }
+  0%, 100% { --cat-feeding-visible-accent: var(--cat-feeding-accent); }
+  50% { --cat-feeding-visible-accent: var(--cat-feeding-dim); }
 }
 .cat-feeding-copy { display: flex; align-items: center; gap: 8px; }
 .cat-feeding-copy > svg { flex: none; color: var(--muted); }

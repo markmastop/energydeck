@@ -34,6 +34,10 @@ export function feedingView(saved, { day, minute }) {
     state: fed ? 'fed' : minute >= 19 * 60 ? 'overdue' : minute >= 17 * 60 ? 'due' : 'neutral' };
 }
 
+export function feedingNeedsAttention(state, minute) {
+  return minute >= 18 * 60 && (state === 'due' || state === 'overdue');
+}
+
 export function feedingAction(saved, clock, action) {
   const { person, state } = feedingView(saved, clock);
   if (!person && PEOPLE.includes(action)) return { day: clock.day, person: action };
@@ -76,8 +80,10 @@ export function initializeCatFeeding(card, t, api) {
     catch { saved = null; }
   }
   function render() {
-    const view = feedingView(saved, feedingClock(new Date()));
+    const clock = feedingClock(new Date());
+    const view = feedingView(saved, clock);
     card.dataset.state = view.state;
+    card.dataset.attention = String(available && feedingNeedsAttention(view.state, clock.minute));
     const canEdit = shared !== null && (shared === false || available) && !updating;
     choices.hidden = Boolean(view.person) || !canEdit;
     name.disabled = !canEdit;

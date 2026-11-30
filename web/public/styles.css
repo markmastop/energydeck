@@ -917,14 +917,25 @@ footer {
   content: "";
   position: absolute;
   inset-inline-start: 10px;
-  width: 3px;
-  height: 19px;
+  width: 5px;
+  height: 23px;
   border-radius: 2px;
   background: var(--cat-feeding-accent, #617064);
 }
-.cat-feeding[data-state="due"] { --cat-feeding-accent: #f29a38; }
-.cat-feeding[data-state="overdue"] { --cat-feeding-accent: #ea665f; }
+.cat-feeding[data-state="due"] { --cat-feeding-accent: #ff8500; }
+.cat-feeding[data-state="overdue"] { --cat-feeding-accent: #ff5450; }
 .cat-feeding[data-state="fed"] { --cat-feeding-accent: #62d98a; }
+.cat-feeding:is([data-state="due"], [data-state="overdue"]) .cat-feeding-done:enabled {
+  border-color: var(--cat-feeding-accent);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .cat-feeding[data-attention="true"]::before {
+    animation: cat-feeding-blink 2s steps(1, end) infinite;
+  }
+}
+@keyframes cat-feeding-blink {
+  50% { opacity: .4; }
+}
 .cat-feeding-copy { display: flex; align-items: center; gap: 8px; }
 .cat-feeding-copy > svg { flex: none; color: var(--muted); }
 .cat-feeding h2 { font-size: 14px; margin: 0; }

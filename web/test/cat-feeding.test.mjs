@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { feedingAction, feedingClock, feedingView } from '../public/cat-feeding.js';
+import { feedingAction, feedingClock, feedingNeedsAttention, feedingView } from '../public/cat-feeding.js';
 
 const clock = iso => feedingClock(new Date(iso));
 
@@ -100,4 +100,12 @@ test('HomeyScript keeps check-off time on repeats and skips the reminder after a
   time = '2026-11-30T23:00:00.000Z';
   assert.equal((await command('preview')).person, 'Lieke');
   assert.equal(await command('remind'), true);
+});
+
+test('the attention accent starts at 18:00 and stops when the meal is checked off', () => {
+  assert.equal(feedingNeedsAttention('neutral', 18 * 60), false);
+  assert.equal(feedingNeedsAttention('due', 18 * 60 - 1), false);
+  assert.equal(feedingNeedsAttention('due', 18 * 60), true);
+  assert.equal(feedingNeedsAttention('overdue', 19 * 60), true);
+  assert.equal(feedingNeedsAttention('fed', 20 * 60), false);
 });

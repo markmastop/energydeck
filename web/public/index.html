@@ -57,6 +57,19 @@
       <section id="page-overview" class="dashboard-grid">
           <button id="nearby-charging-home" class="panel nearby-charging-home" type="button" data-open="energy" hidden></button>
         <div class="energy-overview">
+          <section id="cat-feeding" class="cat-feeding panel" aria-labelledby="cat-feeding-title">
+            <div>
+              <h2 id="cat-feeding-title" data-i18n="catFeedingTitle"></h2>
+              <p class="cat-feeding-hint muted" role="status"></p>
+            </div>
+            <button type="button" class="cat-feeding-name quiet" hidden></button>
+            <div class="cat-feeding-choices" hidden>
+              <button type="button" class="quiet" data-person="Lieke">Lieke</button>
+              <button type="button" class="quiet" data-person="Saar">Saar</button>
+            </div>
+            <button type="button" class="cat-feeding-done quiet" data-i18n="catFeedingCheck" hidden></button>
+            <strong class="cat-feeding-time" role="status" hidden></strong>
+          </section>
           <section class="chart-panel panel" aria-labelledby="prices-title">
             <div class="section-top"><h2 id="prices-title" data-i18n="prices"></h2><div class="segmented" role="group" data-i18n-aria="priceDay"><button id="today" type="button" aria-pressed="true" data-i18n="today"></button><button id="tomorrow" type="button" aria-pressed="false" data-i18n="tomorrow"></button></div></div>
             <div class="chart-info"><span id="chart-date" class="muted"></span><span class="chart-unit">ct/kWh</span></div>
@@ -85,19 +98,6 @@
           <div id="card-climate" hidden><div class="section-top"><h2 id="climate-title" data-i18n="climate"></h2><button class="quiet" type="button" id="overview-all-rooms" data-open="climate" data-i18n="allRooms"></button></div><div id="rooms" class="rooms"></div><p id="compact-climate-status" class="fine-print"></p></div>
         </section>
         <section class="weather-panel panel"><div class="section-top"><h2 data-i18n="weather"></h2><span id="sun-times" class="muted"></span></div><div id="weather-overview"></div></section>
-        <section id="cat-feeding" class="cat-feeding panel" aria-labelledby="cat-feeding-title">
-          <div>
-            <h2 id="cat-feeding-title" data-i18n="catFeedingTitle"></h2>
-            <p class="cat-feeding-hint muted" role="status"></p>
-          </div>
-          <button type="button" class="cat-feeding-name quiet" hidden></button>
-          <div class="cat-feeding-choices" hidden>
-            <button type="button" class="quiet" data-person="Lieke">Lieke</button>
-            <button type="button" class="quiet" data-person="Saar">Saar</button>
-          </div>
-          <button type="button" class="cat-feeding-done quiet" data-i18n="catFeedingCheck" hidden></button>
-          <strong class="cat-feeding-time" role="status" hidden></strong>
-        </section>
       </section>
       <section id="page-battery" class="detail-page" hidden>
         <div class="section-top page-title"><button class="quiet" type="button" data-open="overview" data-i18n="batteryBack"></button><h2 data-i18n="batteryDetails"></h2></div>

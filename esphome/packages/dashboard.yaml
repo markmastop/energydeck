@@ -2,6 +2,8 @@
 # keeping the simulator and physical display layout identical.
 substitutions:
   compact_home: 0
+  cat_feeding_space: ${43 * compact_home}
+  price_tabs_y: ${168 + cat_feeding_space}
 
 interval:
   - interval: 1s
@@ -50,7 +52,7 @@ interval:
             lv_obj_remove_style_all(clip);
             // Layout may not have run on a cold boot; computed tab coordinates
             // can still be zero. Use the fixed design positions instead.
-            lv_obj_set_pos(clip, tab == id(today_prices_button) ? 14 : 240, 168);
+            lv_obj_set_pos(clip, tab == id(today_prices_button) ? 14 : 240, ${price_tabs_y});
             lv_obj_set_size(clip, 226, 32);
             lv_obj_clear_flag(clip, LV_OBJ_FLAG_SCROLLABLE);
             lv_obj_set_parent(tab, clip);
@@ -332,7 +334,7 @@ lvgl:
         - button:
             id: today_prices_button
             x: 14
-            y: 168
+            y: ${price_tabs_y}
             width: 226
             height: 32
             radius: 8
@@ -355,7 +357,7 @@ lvgl:
         - button:
             id: tomorrow_prices_button
             x: 240
-            y: 168
+            y: ${price_tabs_y}
             width: 226
             height: 32
             radius: 8
@@ -388,7 +390,7 @@ lvgl:
             on_click:
               - script.execute: open_battery_page
             x: 14
-            y: 200
+            y: ${price_tabs_y + 32}
             width: 452
             height: ${262 - 26 * compact_home}
             radius: 8
@@ -1591,7 +1593,7 @@ lvgl:
             on_click:
               - script.execute: open_battery_page
             x: 14
-            y: ${466 - 28 * compact_home}
+            y: ${466 - 28 * compact_home + cat_feeding_space}
             width: 294
             height: 100
             radius: 8
@@ -1667,7 +1669,7 @@ lvgl:
         - obj:
             id: ev_card
             x: 322
-            y: ${466 - 28 * compact_home}
+            y: ${466 - 28 * compact_home + cat_feeding_space}
             width: 124
             height: 100
             radius: 0
@@ -1731,7 +1733,7 @@ lvgl:
             id: gas_card
             hidden: false
             x: 14
-            y: ${576 - 33 * compact_home}
+            y: ${576 - 33 * compact_home + cat_feeding_space}
             width: 294
             height: 140
             radius: 8
@@ -1873,7 +1875,7 @@ lvgl:
             id: music_card
             hidden: true
             x: 14
-            y: ${576 - 33 * compact_home}
+            y: ${576 - 33 * compact_home + cat_feeding_space}
             width: 294
             height: 140
             radius: 8
@@ -2053,7 +2055,7 @@ lvgl:
             id: extra_card
             hidden: true
             x: 14
-            y: ${576 - 33 * compact_home}
+            y: ${576 - 33 * compact_home + cat_feeding_space}
             width: 294
             height: 140
             radius: 8
@@ -2346,7 +2348,7 @@ lvgl:
             id: gas_tab
             pad_all: 0
             x: 322
-            y: ${579 - 33 * compact_home}
+            y: ${579 - 33 * compact_home + cat_feeding_space}
             width: 124
             height: 34
             radius: 6
@@ -2372,7 +2374,7 @@ lvgl:
             id: music_tab
             pad_all: 0
             x: 322
-            y: ${629 - 33 * compact_home}
+            y: ${629 - 33 * compact_home + cat_feeding_space}
             width: 124
             height: 34
             radius: 6
@@ -2398,7 +2400,7 @@ lvgl:
             id: extra_tab
             pad_all: 0
             x: 322
-            y: ${679 - 33 * compact_home}
+            y: ${679 - 33 * compact_home + cat_feeding_space}
             width: 124
             height: 34
             radius: 6
@@ -2424,7 +2426,7 @@ lvgl:
         - obj:
             id: shared_weather_card
             x: 14
-            y: ${722 - 36 * compact_home}
+            y: ${722 - 36 * compact_home + cat_feeding_space}
             width: 452
             height: 64
             radius: 8

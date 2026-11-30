@@ -50,10 +50,8 @@ script:
           const bool assigned = person != Feeding::UNSET;
           const auto status = assigned ? feeding.status(day, minute) : Feeding::NEUTRAL;
           const bool can_feed = status == Feeding::DUE || status == Feeding::OVERDUE;
-          static constexpr uint32_t backgrounds[] = {0x182732, 0x412A15, 0x411F23, 0x173524};
-          static constexpr uint32_t borders[] = {0x406581, 0xE6A356, 0xEC7776, 0x62D98A};
-          set_style_bg_color(id(cat_feeding_card), lv_color_hex(backgrounds[status]), LV_PART_MAIN);
-          set_style_border_color(id(cat_feeding_card), lv_color_hex(borders[status]), LV_PART_MAIN);
+          static constexpr uint32_t accents[] = {0x617064, 0xF29A38, 0xEA665F, 0x62D98A};
+          set_style_bg_color(id(cat_feeding_accent), lv_color_hex(accents[status]), LV_PART_MAIN);
           auto visible = [](lv_obj_t *widget, bool show) {
             if (show) lv_obj_remove_flag(widget, LV_OBJ_FLAG_HIDDEN);
             else lv_obj_add_flag(widget, LV_OBJ_FLAG_HIDDEN);
@@ -80,28 +78,38 @@ lvgl:
         - obj:
             id: cat_feeding_card
             x: 14
-            y: 755
+            y: 170
             width: 452
             height: 39
             radius: 8
             border_width: 1
-            border_color: 0x406581
-            bg_color: 0x182732
+            border_color: 0x343A37
+            bg_color: 0x0F1712
             pad_all: 0
             scrollable: false
             widgets:
-              - label:
+              - obj:
+                  id: cat_feeding_accent
                   x: 10
+                  y: 9
+                  width: 3
+                  height: 19
+                  radius: 2
+                  border_width: 0
+                  bg_color: 0x617064
+                  clickable: false
+              - label:
+                  x: 22
                   y: 4
                   text: "${cat_feeding_title}"
                   text_color: 0xEEF6F0
                   text_font: montserrat_12
               - label:
                   id: cat_feeding_hint
-                  x: 10
+                  x: 22
                   y: 21
                   text: "${cat_feeding_clock}"
-                  text_color: 0xC6D5E0
+                  text_color: 0xA9B8AE
                   text_font: montserrat_10
               - label:
                   id: cat_feeding_name
@@ -127,7 +135,11 @@ lvgl:
                   height: 31
                   pad_all: 0
                   radius: 6
-                  bg_color: 0x294E77
+                  bg_color: 0x18231E
+                  border_color: 0x34463C
+                  border_width: 1
+                  shadow_width: 0
+                  text_color: 0xEEF6F0
                   hidden: true
                   on_short_click:
                     - script.execute:
@@ -143,7 +155,11 @@ lvgl:
                   height: 31
                   pad_all: 0
                   radius: 6
-                  bg_color: 0x294E77
+                  bg_color: 0x18231E
+                  border_color: 0x34463C
+                  border_width: 1
+                  shadow_width: 0
+                  text_color: 0xEEF6F0
                   hidden: true
                   on_short_click:
                     - script.execute:
@@ -159,7 +175,11 @@ lvgl:
                   height: 31
                   pad_all: 0
                   radius: 6
-                  bg_color: 0x28543A
+                  bg_color: 0x18231E
+                  border_color: 0x34463C
+                  border_width: 1
+                  shadow_width: 0
+                  text_color: 0xEEF6F0
                   hidden: true
                   on_short_click:
                     - script.execute:
@@ -177,5 +197,5 @@ lvgl:
                   width: 136
                   text_align: RIGHT
                   text_font: montserrat_12
-                  text_color: 0x8DE7A9
+                  text_color: 0x62D98A
                   hidden: true

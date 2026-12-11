@@ -74,6 +74,22 @@ test('chooses the cheapest confirmed free connector and keeps other in-radius st
   assert.equal(requests, 5, 'the next day also refreshes tariffs');
 });
 
+test('retries a failed tariff download after five minutes', async () => {
+  let clock = now, downloads = 0;
+  const load = createNearbyCharging({ latitude: 52, longitude: 5 }, async url => {
+    if (!url.endsWith('.gz')) return Response.json({ features: [point('near', 20, { ids: ['one'] })] });
+    if (++downloads === 1) return new Response(null, { status: 503 });
+    return new Response(gzipSync(JSON.stringify([tariff('one', 0.3)])));
+  }, () => clock);
+  assert.equal((await load()).profiles.mini.best, null);
+  clock += 240000;
+  assert.equal((await load()).profiles.mini.best, null);
+  assert.equal(downloads, 1);
+  clock += 60000;
+  assert.equal((await load()).profiles.mini.best.cost, 6.92);
+  assert.equal(downloads, 2);
+});
+
 test('device token grants access to the paginated charging read only', async t => {
   const token = 'a'.repeat(64);
   const config = configuration({ ENERGYDECK_WEB_ACCESS_CODE: '001122', ENERGYDECK_CHARGING_DISPLAY_TOKEN: token,

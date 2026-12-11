@@ -17,8 +17,8 @@ The display calls NDW directly and needs internet access.
 Each display remembers the tariff IDs from its first availability check. It
 downloads the national tariff stream after that check, then at most once per
 24 hours, and stores matching fixed rates in flash. A new ID discovered after
-a download is eligible at the next refresh. A failed refresh keeps the
-previous prices for up to seven days. The web server refreshes prices on the
+a download is eligible at the next refresh. A failed refresh retries after five minutes and keeps the
+previous prices for up to seven days. The display indicates when prices are loading. The web server refreshes prices on the
 first availability check after the same 24-hour interval and caches results in
 memory. Availability is always a separate request, and the UI expires its
 result after 90 seconds. NDW observations older than 24 hours are treated as
@@ -43,6 +43,8 @@ Home now uses the current quarter-hour rate. Home later uses the mean rate of
 the cheapest future six-hour window from the EV plan. Public estimates use
 regular operator or ad hoc tariffs. The web includes supported time costs and
 billing increments, using up to 11 kW AC subject to the connector's limit.
-The ESP handles fixed energy tariffs with known VAT and compatible billing
-increments. Unknown or unconfirmed prices are excluded from recommendations.
+The ESP handles fixed energy tariffs with compatible billing increments, including
+tariffs whose UTC start time has passed. A simple tariff with an unspecified type
+or VAT is labelled as an estimate. Both clients use the configured VAT for the
+estimate when NDW omits it, and exclude unconfirmed prices from recommendations.
 The estimates exclude separate parking fees and any other roaming charges.

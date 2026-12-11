@@ -14,6 +14,7 @@ class NearbyCharging : public Component {
     float rate{NAN};
     int free{0};
     bool regular{false};
+    bool confirmed{false};
   };
   struct ConnectorGroup {
     std::vector<std::string> tariffs;
@@ -26,13 +27,14 @@ class NearbyCharging : public Component {
     std::vector<ConnectorGroup> groups;
   };
 
-  NearbyCharging(background_http::BackgroundHttp *http, double lat, double lon, int radius)
-      : http_(http), lat_(lat), lon_(lon), radius_(radius) {}
+  NearbyCharging(background_http::BackgroundHttp *http, double lat, double lon, int radius, float fallback_vat)
+      : http_(http), lat_(lat), lon_(lon), radius_(radius), fallback_vat_(fallback_vat) {}
   void setup() override;
   std::string locations_url() const;
   bool load_locations(const std::string &body, time_t now);
   void refresh_tariffs(time_t now, std::function<void()> done);
-  Offer offer(const Station &station, time_t now) const;
+  Offer offer(const Station &station, time_t now, bool confirmed_only = false) const;
+  bool tariff_loading() const { return tariff_loading_; }
   const std::vector<Station> &stations() const { return stations_; }
 
  private:
@@ -40,7 +42,8 @@ class NearbyCharging : public Component {
     char key[80]{};
     float rate{NAN};
     int starts{0}, ends{0};
-    bool regular{false};
+    time_t starts_at{0};
+    bool regular{false}, confirmed{false};
   };
   struct Cache {
     std::array<Tariff, 32> tariffs;
@@ -50,6 +53,8 @@ class NearbyCharging : public Component {
   background_http::BackgroundHttp *http_;
   double lat_, lon_;
   int radius_;
+  float fallback_vat_;
+  bool tariff_loading_{false};
   ESPPreferenceObject preference_;
   Cache cache_;
   std::vector<Station> stations_;

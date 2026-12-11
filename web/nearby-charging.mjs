@@ -109,7 +109,8 @@ export function createNearbyCharging(config, fetcher = fetch, clock = Date.now) 
           tariffCache = await readTariffs(keys, fetcher);
           expires = clock() + 7 * 86400000;
         } catch {
-          // Keep the last successful tariff snapshot until its expiry.
+          // Keep the last successful tariff snapshot while retrying a failed download.
+          nextTariffCheck = clock() + 300000;
         }
       }
       function compareStations(session) {

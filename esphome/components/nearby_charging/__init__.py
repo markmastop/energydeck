@@ -11,6 +11,7 @@ CONFIG_SCHEMA = cv.Schema({
     cv.Required("transport"): cv.use_id(background_http.BackgroundHttp),
     cv.Required("latitude"): cv.float_range(min=-89, max=89),
     cv.Required("longitude"): cv.float_range(min=-180, max=180),
+    cv.Required("fallback_vat"): cv.float_range(min=0),
     cv.Required("radius"): cv.int_range(min=25, max=1000),
 }).extend(cv.COMPONENT_SCHEMA)
 
@@ -22,5 +23,5 @@ async def to_code(config):
     else:
         cg.add_build_flag("-lz")
     transport = await cg.get_variable(config["transport"])
-    var = cg.new_Pvariable(config[CONF_ID], transport, config["latitude"], config["longitude"], config["radius"])
+    var = cg.new_Pvariable(config[CONF_ID], transport, config["latitude"], config["longitude"], config["radius"], config["fallback_vat"])
     await cg.register_component(var, config)

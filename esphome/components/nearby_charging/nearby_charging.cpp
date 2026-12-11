@@ -26,16 +26,21 @@ int date_number(const char *text) {
   return date;
 }
 
-bool recent(const char *text, time_t now) {
-  if (!text || strlen(text) < 20 || text[strlen(text) - 1] != 'Z') return false;
-  char timestamp[20];
+time_t utc_timestamp(const char *text) {
+  if (!text || strlen(text) < 20 || text[strlen(text) - 1] != 'Z') return 0;
+  char timestamp[20]{};
   memcpy(timestamp, text, 19);
-  if (timestamp[10] != 'T') return false;
+  if (timestamp[10] != 'T') return 0;
   timestamp[10] = ' ';
   ESPTime stamp{};
-  if (!ESPTime::strptime(timestamp, 19, stamp)) return false;
+  if (!ESPTime::strptime(timestamp, 19, stamp)) return 0;
   stamp.recalc_timestamp_utc(false);
-  return stamp.timestamp <= now && now - stamp.timestamp < DAY;
+  return stamp.timestamp;
+}
+
+bool recent(const char *text, time_t now) {
+  const auto stamp = utc_timestamp(text);
+  return stamp > 0 && stamp <= now && now - stamp < DAY;
 }
 
 std::string key(const char *party, const char *id) {
@@ -47,7 +52,7 @@ std::string key(const char *party, const char *id) {
 // are parsed as JSON, and the gzip checksum is verified before publishing.
 class NearbyCharging::TariffReader {
  public:
-  explicit TariffReader(Cache &cache) : cache_(cache) {
+  TariffReader(Cache &cache, float fallback_vat) : cache_(cache), fallback_vat_(fallback_vat) {
 #ifdef USE_ESP32
     stream_.zalloc = [](void *, unsigned count, unsigned size) -> void * {
       return heap_caps_calloc(count, size, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
@@ -118,10 +123,13 @@ class NearbyCharging::TariffReader {
         if (key(root["party_id"] | "", root["id"] | "") != tariff.key) return true;
         const std::string type = root["type"] | "";
         auto elements = root["elements"].as<JsonArray>();
-        if ((type != "REGULAR" && type != "AD_HOC_PAYMENT") ||
+        if ((!type.empty() && type != "REGULAR" && type != "AD_HOC_PAYMENT") ||
             strcmp(root["currency"] | "", "EUR") || elements.size() != 1 ||
             !root["min_price"].isNull() || !root["max_price"].isNull() ||
-            !root["start_date_time"].isNull() || !root["end_date_time"].isNull()) return true;
+            !root["end_date_time"].isNull()) return true;
+        const auto starts_at = utc_timestamp(root["start_date_time"].as<const char *>());
+        if (!root["start_date_time"].isNull() && starts_at <= 0) return true;
+        bool confirmed = !type.empty();
         const auto restrictions = elements[0]["restrictions"].as<JsonObject>();
         for (auto pair : restrictions) {
           const std::string field = pair.key().c_str();
@@ -138,7 +146,9 @@ class NearbyCharging::TariffReader {
             if (price != 0) return true;  // Only fixed per-kWh tariffs are comparable on the ESP.
             continue;
           }
-          const float vat = part["vat"] | NAN;
+          const bool has_vat = !part["vat"].isNull();
+          const float vat = has_vat ? part["vat"] | NAN : fallback_vat_;
+          if (!has_vat && price > 0) confirmed = false;
           const int step = part["step_size"] | 0;
           if (!std::isfinite(vat) || vat < 0 || step <= 0 || 1000 % step != 0 || std::isfinite(rate)) return true;
           rate = price * (1 + vat / 100);
@@ -148,6 +158,8 @@ class NearbyCharging::TariffReader {
         if ((start && !date_number(start)) || (end && !date_number(end))) return true;
         tariff.rate = rate;
         tariff.regular = type == "REGULAR";
+        tariff.confirmed = confirmed;
+        tariff.starts_at = starts_at;
         tariff.starts = date_number(start);
         tariff.ends = date_number(end);
         return true;
@@ -157,6 +169,7 @@ class NearbyCharging::TariffReader {
   }
 
   Cache &cache_;
+  float fallback_vat_;
   z_stream stream_{};
   std::array<unsigned char, 4096> output_;
   std::string object_;
@@ -169,7 +182,7 @@ class NearbyCharging::TariffReader {
 void NearbyCharging::setup() {
   // A different search centre or radius starts with its own tariff set.
   char location[64];
-  snprintf(location, sizeof(location), "ndw-v2:%.6f:%.6f:%d", lat_, lon_, radius_);
+  snprintf(location, sizeof(location), "ndw-v3:%.6f:%.6f:%d:%.2f", lat_, lon_, radius_, fallback_vat_);
   preference_ = global_preferences->make_preference<Cache>(fnv1_hash(location), true);
   preference_.load(&cache_);
 }
@@ -242,7 +255,7 @@ bool NearbyCharging::load_locations(const std::string &body, time_t now) {
   return true;
 }
 
-NearbyCharging::Offer NearbyCharging::offer(const Station &station, time_t now) const {
+NearbyCharging::Offer NearbyCharging::offer(const Station &station, time_t now, bool confirmed_only) const {
   Offer best;
   if (!cache_.updated || now < cache_.updated || now - cache_.updated >= 7 * DAY) return best;
   const auto local = ESPTime::from_epoch_local(now);
@@ -251,28 +264,36 @@ NearbyCharging::Offer NearbyCharging::offer(const Station &station, time_t now) 
     const Tariff *cheapest = nullptr;
     for (const auto &match : group.tariffs) {
       for (const auto &tariff : cache_.tariffs) {
-        if (match != tariff.key || !std::isfinite(tariff.rate) ||
+        if (match != tariff.key || !std::isfinite(tariff.rate) || (confirmed_only && !tariff.confirmed) ||
+            (tariff.starts_at && now < tariff.starts_at) ||
             (tariff.starts && date < tariff.starts) || (tariff.ends && date >= tariff.ends)) continue;
-        if (!cheapest || tariff.rate < cheapest->rate) cheapest = &tariff;
+        if (!cheapest || (tariff.confirmed && !cheapest->confirmed) ||
+            (tariff.confirmed == cheapest->confirmed && tariff.rate < cheapest->rate)) cheapest = &tariff;
       }
     }
     if (!cheapest) continue;
     const bool same_availability = (group.free > 0) == (best.free > 0);
     if (!std::isfinite(best.rate) || (group.free > 0 && best.free == 0) ||
-        (same_availability && cheapest->rate < best.rate))
-      best = {cheapest->rate, group.free, cheapest->regular};
-    else if (cheapest->rate == best.rate && cheapest->regular == best.regular)
+        (same_availability && ((cheapest->confirmed && !best.confirmed) ||
+         (cheapest->confirmed == best.confirmed && cheapest->rate < best.rate))))
+      best = {cheapest->rate, group.free, cheapest->regular, cheapest->confirmed};
+    else if (same_availability && cheapest->rate == best.rate && cheapest->regular == best.regular &&
+             cheapest->confirmed == best.confirmed)
       best.free += group.free;
   }
   return best;
 }
 
 void NearbyCharging::refresh_tariffs(time_t now, std::function<void()> done) {
-  if (!cache_.tariffs[0].key[0] || now < cache_.attempted || now - cache_.attempted < DAY) return;
+  // A transient transport failure should not hide prices for the rest of the day.
+  constexpr uint32_t RETRY_SECONDS = 300;
+  const auto interval = cache_.attempted == cache_.updated ? DAY : RETRY_SECONDS;
+  if (tariff_loading_ || !cache_.tariffs[0].key[0] ||
+      now < cache_.attempted || now - cache_.attempted < interval) return;
   auto snapshot = std::make_shared<Cache>(cache_);
   for (auto &tariff : snapshot->tariffs) tariff.rate = NAN;
-  if (!http_->enqueue([snapshot] {
-    TariffReader reader(*snapshot);
+  if (!http_->enqueue([snapshot, fallback_vat = fallback_vat_] {
+    TariffReader reader(*snapshot, fallback_vat);
     background_http::Request request;
     request.url = "https://opendata.ndw.nu/charging_point_tariffs_ocpi.json.gz";
     request.max_bytes = 16 * 1024 * 1024;
@@ -283,8 +304,11 @@ void NearbyCharging::refresh_tariffs(time_t now, std::function<void()> done) {
     if (!reader.complete()) reply.status_code = 0;
     return reply;
   }, [this, snapshot, now, done = std::move(done)](background_http::Reply reply) {
+    tariff_loading_ = false;
     if (reply.status_code != 200) {
-      ESP_LOGW("nearby_charging", "Daily NDW tariff refresh failed; keeping stored tariffs");
+      ESP_LOGW("nearby_charging", "NDW tariff refresh failed after %u ms; retry in five minutes",
+               static_cast<unsigned>(reply.duration_ms));
+      done();
       return;
     }
     // A tap can discover new IDs while the download is in flight.
@@ -293,9 +317,12 @@ void NearbyCharging::refresh_tariffs(time_t now, std::function<void()> done) {
         cache_.tariffs[i] = snapshot->tariffs[i];
     cache_.updated = now;
     preference_.save(&cache_);
-    ESP_LOGI("nearby_charging", "Stored daily NDW tariffs");
+    const auto count = std::count_if(cache_.tariffs.begin(), cache_.tariffs.end(),
+                                     [](const Tariff &t) { return std::isfinite(t.rate); });
+    ESP_LOGI("nearby_charging", "Stored %u NDW tariffs", static_cast<unsigned>(count));
     done();
   }, 2)) return;
+  tariff_loading_ = true;
   cache_.attempted = now;
   preference_.save(&cache_);
 }

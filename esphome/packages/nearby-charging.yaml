@@ -4,6 +4,7 @@ nearby_charging:
   latitude: ${energydeck_latitude}
   longitude: ${energydeck_longitude}
   radius: ${charging_radius}
+  fallback_vat: ${vat_percent}
 
 globals:
   - id: ev_vehicle_is_volvo
@@ -167,10 +168,13 @@ script:
     then:
       - lambda: |-
           const auto now = id(energydeck_time).now();
-          if (now.is_valid())
-            id(nearby_ndw).refresh_tariffs(now.timestamp, []() {
+          if (!now.is_valid()) return;
+          const bool was_loading = id(nearby_ndw).tariff_loading();
+          id(nearby_ndw).refresh_tariffs(now.timestamp, []() {
               if (id(nearby_charging_fetched)) id(render_nearby_charging_rows).execute();
             });
+          if (!was_loading && id(nearby_ndw).tariff_loading() && id(nearby_charging_fetched))
+            id(render_nearby_charging_rows).execute();
 
   - id: refresh_nearby_charging
     mode: single
@@ -217,7 +221,7 @@ script:
           // The driver's session fee replaces the operator's reported flat fee.
           auto session_cost = [kwh](float rate) { return std::round(rate * kwh * 100 + 75) / 100; };
           for (const auto &station : stations) {
-            const auto offer = id(nearby_ndw).offer(station, now.timestamp);
+            const auto offer = id(nearby_ndw).offer(station, now.timestamp, true);
             if (!fresh || offer.free <= 0 || !std::isfinite(offer.rate)) continue;
             const float cost = session_cost(offer.rate);
             if (std::isfinite(id(nearby_charging_best_cost)) && cost >= id(nearby_charging_best_cost)) continue;
@@ -249,7 +253,9 @@ script:
             set_text_fmt(names[i], "%ld m | %s", std::lround(station.distance), station.name.c_str());
             if (std::isfinite(offer.rate))
               set_text_fmt(costs[i], "%s | EUR %.2f | EUR %.2f/kWh | %s", state, session_cost(offer.rate), offer.rate,
+                  !offer.confirmed ? "${nearby_charging_unconfirmed}" :
                   offer.regular ? "${nearby_charging_regular}" : "${nearby_charging_adhoc}");
             else
-              set_text_fmt(costs[i], "%s | %s", state, "${nearby_charging_unknown_price}");
+              set_text_fmt(costs[i], "%s | %s", state, id(nearby_ndw).tariff_loading() ?
+                  "${nearby_charging_loading_prices}" : "${nearby_charging_unknown_price}");
           }

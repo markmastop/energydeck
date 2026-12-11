@@ -134,11 +134,27 @@ export function createApp(config, { service = createDataService(config), extras 
         const token = req.headers.authorization || '';
         if (!displaySecret || !/^Bearer [a-f0-9]{64}$/i.test(token) ||
             !timingSafeEqual(displaySecret, digest(token.slice(7)))) return reply(res, 401, { error: 'unauthorized' });
-        const { stations, profiles, startFee, tariffStatus, ...summary } = await nearbyCharging();
+        const compact = url.searchParams.get('schema') === '2';
+        const { stations, profiles, startFee, tariffStatus, ...summary } = await nearbyCharging({ waitForTariffs: !compact });
         const pages = Math.max(1, Math.ceil(stations.length / 5));
         const requested = Number(url.searchParams.get('page'));
         const page = Number.isSafeInteger(requested) ? Math.max(0, Math.min(requested, pages - 1)) : 0;
-        return reply(res, 200, { ...summary, page, pages, stations: stations.slice(page * 5, page * 5 + 5) });
+        const offset = page * 5;
+        const visible = stations.slice(offset, offset + 5);
+        if (!compact) return reply(res, 200, { ...summary, page, pages, stations: visible });
+        const vehicleSummaries = Object.fromEntries(Object.entries(profiles ?? {}).map(
+          ([name, { sessionKwh, best }]) => [name, { sessionKwh, best: best?.cost ?? null }]));
+        return reply(res, 200, {
+          schema: 2, status: summary.status, radius: summary.radius, page, pages, tariffStatus,
+          profiles: vehicleSummaries,
+          stations: visible.map(({ name, status, distance }, i) => ({
+            name, status, distance,
+            quotes: Object.fromEntries(Object.entries(profiles ?? {}).map(([vehicle, profile]) => {
+              const quote = profile.stations[offset + i]?.quote;
+              return [vehicle, quote ? { cost: quote.cost, confirmed: quote.confirmed, regular: !!quote.regular } : null];
+            })),
+          })),
+        });
       }
       if (url.pathname.startsWith('/api/')) {
         const key = session(req);

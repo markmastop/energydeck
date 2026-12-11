@@ -44,7 +44,8 @@ export function configuration(env = process.env) {
   if (chargingDisplayToken && !/^[a-f0-9]{64}$/i.test(chargingDisplayToken))
     throw new Error('ENERGYDECK_CHARGING_DISPLAY_TOKEN must contain 64 hexadecimal characters');
   return {
-    chargingRadius, chargingKwh, chargingStartFee, chargingDisplayToken, accessCode, address, origin, secureCookie,
+    chargingRadius, chargingKwh, chargingStartFee, chargingDisplayToken,
+    chargingCacheFile: env.ENERGYDECK_CHARGING_CACHE_FILE?.trim() || null, accessCode, address, origin, secureCookie,
     token: env.HOMEY_TOKEN || '',
     demo: env.ENERGYDECK_WEB_DEMO === 'true',
     demoState: { charging: false },

@@ -1,6 +1,9 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { gzipSync } from 'node:zlib';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { chargingQuote, createNearbyCharging } from '../nearby-charging.mjs';
 import { configuration } from '../data.mjs';
 import { createApp } from '../server.mjs';
@@ -110,12 +113,51 @@ test('retries a failed tariff download after five minutes', async () => {
   assert.equal(downloads, 2);
 });
 
+test('shares the daily tariff download and keeps it across restarts without making displays wait', async t => {
+  const directory = await mkdtemp(join(tmpdir(), 'energydeck-ndw-'));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  let clock = now, downloads = 0, availability = 0, finishDownload;
+  const firstDownload = new Promise(resolve => { finishDownload = resolve; });
+  const fixtures = new Response(gzipSync(JSON.stringify([tariff('one', 0.3)])));
+  const fetcher = async url => {
+    if (!url.endsWith('.gz')) {
+      availability++;
+      return Response.json({ features: [point('near', 20, { ids: ['one'] })] });
+    }
+    downloads++;
+    return firstDownload;
+  };
+  const config = { latitude: 52, longitude: 5, chargingCacheFile: join(directory, 'tariffs.json') };
+  const load = createNearbyCharging(config, fetcher, () => clock);
+  const screens = await Promise.all([load({ waitForTariffs: false }), load({ waitForTariffs: false })]);
+  assert.ok(screens.every(result => result.stations.length === 1 && result.tariffStatus === 'loading'));
+  assert.equal(availability, 1);
+  assert.equal(downloads, 1);
+  finishDownload(fixtures);
+  assert.equal((await load()).profiles.mini.best.cost, 15.09);
+
+  clock += 60000;
+  const restarted = createNearbyCharging(config, fetcher, () => clock);
+  assert.equal((await restarted({ waitForTariffs: false })).profiles.volvo.best.cost, 7.28);
+  assert.equal(availability, 2);
+  assert.equal(downloads, 1);
+});
+
 test('device token grants access to the paginated charging read only', async t => {
   const token = 'a'.repeat(64);
   const config = configuration({ ENERGYDECK_WEB_ACCESS_CODE: '001122', ENERGYDECK_CHARGING_DISPLAY_TOKEN: token,
     ENERGYDECK_CHARGING_RADIUS_M: '300', ENERGYDECK_WEB_DEMO: 'true' });
   const stations = Array.from({ length: 12 }, (_, distance) => ({ name: 'Station', distance }));
-  const server = createApp(config, { nearbyCharging: async () => ({ radius: config.chargingRadius, stations, status: 'ok' }) });
+  const profiles = Object.fromEntries([['mini', 39.5, 15.09], ['volvo', 18, 7.28]].map(([vehicle, sessionKwh, cost]) => [
+    vehicle, { sessionKwh, best: { cost, energyRate: 0.363, free: 1 }, stations: stations.map(station => ({
+      ...station, quote: { cost, confirmed: true, regular: true },
+    })) },
+  ]));
+  const options = [];
+  const server = createApp(config, { nearbyCharging: async option => {
+    options.push(option);
+    return { radius: config.chargingRadius, stations, status: 'ok', profiles, tariffStatus: 'matched' };
+  } });
   t.after(() => server.close());
   await new Promise((resolve, reject) => server.listen(0, '127.0.0.1', resolve).once('error', reject));
   const base = `http://127.0.0.1:${server.address().port}`;
@@ -129,4 +171,15 @@ test('device token grants access to the paginated charging read only', async t =
   const response = await fetch(base + device, { headers });
   assert.equal(response.status, 200);
   assert.deepEqual(await response.json(), { radius: 300, status: 'ok', page: 2, pages: 3, stations: stations.slice(10) });
+
+  const compact = await fetch(base + device + '&schema=2', { headers });
+  const data = await compact.json();
+  assert.equal(compact.status, 200);
+  assert.deepEqual(data.profiles, { mini: { sessionKwh: 39.5, best: 15.09 }, volvo: { sessionKwh: 18, best: 7.28 } });
+  assert.equal(data.tariffStatus, 'matched');
+  assert.equal(data.stations.length, 2);
+  assert.deepEqual(data.stations[0], { name: 'Station', distance: 10, quotes: {
+    mini: { cost: 15.09, confirmed: true, regular: true }, volvo: { cost: 7.28, confirmed: true, regular: true },
+  } });
+  assert.deepEqual(options, [{ waitForTariffs: true }, { waitForTariffs: false }]);
 });

@@ -8,22 +8,27 @@ web service and rebuild the firmware after changing the setting. Distances are
 straight-line distances.
 
 The Auto card next to the home battery shows separate advice for **Mini** and
-**Volvo**. Tap it to see both session totals for each nearby station. The card
-refreshes availability about once a minute while the dashboard is in use and
-the car is idle. Tap the Auto card or the car icon for a manual refresh.
-Both clients query [NDW DOT-NL](https://docs.ndw.nu/data-uitwisseling/interface-beschrijvingen/dafne-api/dafne_api_consumer_pull/).
-The display calls NDW directly and needs internet access.
+**Volvo**. Tap it to see both session totals for each nearby station. The web
+server refreshes availability on demand at most once per minute for all clients.
+NDW observations older than 24 hours are shown as unknown on both clients.
 
-Each display remembers tariff IDs from its availability check. It downloads
-the national tariff stream while the home charger is idle. A full stream can
-take over a minute on the 5-inch display and temporarily delay other HTTP reads.
-Successful downloads are cached for 24 hours. A new ID found after a download
-is eligible at the next refresh. Failed downloads retry after five minutes and
-retain previously stored prices for up to seven days. The display's local
-mDNS record reports the download state and match count without sharing coordinates
-or tariff IDs. The web server caches its most recent results in memory.
-Availability is refreshed separately and expires after 90 seconds. NDW
-observations older than 24 hours are shown as unknown.
+The web server downloads the [NDW DOT-NL tariff file](https://docs.ndw.nu/data-uitwisseling/interface-beschrijvingen/dafne-api/dafne_api_consumer_pull/)
+on the first nearby charging request and at most once per 24 hours after a
+successful download. It keeps matching tariffs for up to seven days if a later
+download fails and retries a failed download after five minutes. Compose
+persists this small cache across restarts in the `charging-cache` volume.
+For a standalone server, optionally set `ENERGYDECK_CHARGING_CACHE_FILE` to a
+file in a writable directory.
+
+Set `ENERGYDECK_CHARGING_SERVER_URL` to the server's HTTPS origin without a
+trailing slash when building the firmware. Set the same
+`ENERGYDECK_CHARGING_DISPLAY_TOKEN` (64 hex characters) in the firmware build
+and the server environment. The display requests the protected
+`/api/display/nearby-charging?schema=2` endpoint. The response includes up to
+five nearby locations per page and both vehicle prices. The display can show
+availability while the server is downloading tariffs. It never downloads the
+national file. Deploy a webserver version that supports schema 2 to provide
+prices to the updated firmware.
 
 ## What the comparison shows
 
@@ -45,8 +50,8 @@ Home now uses the current quarter-hour rate. Home later uses the mean rate of
 the cheapest future six-hour window from the EV plan. Public estimates use
 regular operator or ad hoc tariffs. The web includes supported time costs and
 billing increments, using up to 11 kW AC subject to the connector's limit.
-The ESP handles fixed energy tariffs with compatible billing increments, including
-tariffs whose UTC start time has passed. A simple tariff with an unspecified type
-or VAT is labelled as an estimate. Both clients use the configured VAT for the
-estimate when NDW omits it, and exclude unconfirmed prices from recommendations.
+The same server-calculated pricing is used for both clients. A simple tariff
+with an unspecified type or VAT is labelled as an estimate. The server uses the
+configured VAT for the estimate when NDW omits it and excludes unconfirmed
+prices from recommendations.
 The estimates exclude separate parking fees and any other roaming charges.

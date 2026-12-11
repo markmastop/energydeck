@@ -23,10 +23,10 @@ substitutions:
   supplier_fee_incl_vat_ct: !env_var ENERGYDECK_SUPPLIER_FEE_INCL_VAT_CT
   energydeck_latitude: !env_var ENERGYDECK_LATITUDE
   energydeck_longitude: !env_var ENERGYDECK_LONGITUDE
-  charging_radius: !env_var ENERGYDECK_CHARGING_RADIUS_M 200
+  charging_server_url: !env_var ENERGYDECK_CHARGING_SERVER_URL ""
+  charging_display_token: !env_var ENERGYDECK_CHARGING_DISPLAY_TOKEN ""
   ev_mini_capacity_kwh: !env_var ENERGYDECK_EV_MINI_CAPACITY_KWH 39.5
   ev_volvo_capacity_kwh: !env_var ENERGYDECK_EV_VOLVO_CAPACITY_KWH 18
-  public_start_fee_eur: !env_var ENERGYDECK_PUBLIC_START_FEE_EUR 0.75
   homey_room_thermostat_1_id: !env_var HOMEY_ROOM_THERMOSTAT_1_ID none
   evohome_zone_1_name: !env_var HOMEY_ROOM_THERMOSTAT_1_NAME Woonkamer
   homey_room_thermostat_2_id: !env_var HOMEY_ROOM_THERMOSTAT_2_ID none

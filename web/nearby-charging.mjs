@@ -1,4 +1,6 @@
 import { Readable } from 'node:stream';
+import { randomUUID } from 'node:crypto';
+import { readFile, rename, unlink, writeFile } from 'node:fs/promises';
 import { pipeline } from 'node:stream/promises';
 import { createGunzip } from 'node:zlib';
 import { JSONParser } from '@streamparser/json';
@@ -8,6 +10,8 @@ import { chargingProfiles, publicStartFee } from './public/charging-profiles.js'
 const locationsUrl = 'https://dotnl.ndw.nu/api/rest/geojson/dynamic-road-status/charge-point-data/v1/features';
 const tariffsUrl = 'https://opendata.ndw.nu/charging_point_tariffs_ocpi.json.gz';
 const earthRadius = 6371000;
+const daily = 86400000;
+const tariffCacheLimit = 2 * 1024 * 1024;
 const legacySession = { kwh: 20 };
 const maxAcKw = 11;
 const radians = degrees => degrees * Math.PI / 180;
@@ -72,6 +76,32 @@ async function readTariffs(keys, fetcher) {
   return matches;
 }
 
+async function restoreTariffs(file, clock) {
+  try {
+    const data = await readFile(file, 'utf8');
+    if (Buffer.byteLength(data) > tariffCacheLimit) return null;
+    const { refreshedAt, entries } = JSON.parse(data);
+    if (!Number.isFinite(refreshedAt) || refreshedAt > clock() || clock() - refreshedAt >= 7 * daily ||
+        !Array.isArray(entries) || !entries.every(item => Array.isArray(item) && typeof item[0] === 'string' && item[1])) return null;
+    return { refreshedAt, tariffs: new Map(entries) };
+  } catch {
+    // A missing or unreadable cache does not prevent live prices.
+    return null;
+  }
+}
+
+async function storeTariffs(file, refreshedAt, tariffs) {
+  const snapshot = JSON.stringify({ refreshedAt, entries: [...tariffs] });
+  if (Buffer.byteLength(snapshot) > tariffCacheLimit) return;
+  const temporary = `${file}.${randomUUID()}.tmp`;
+  try {
+    await writeFile(temporary, snapshot, { mode: 0o600, flag: 'wx' });
+    await rename(temporary, file);
+  } finally {
+    await unlink(temporary).catch(() => {});
+  }
+}
+
 function distanceFrom(latitude, longitude, lat, lon) {
   const h = Math.sin(radians(lat - latitude) / 2) ** 2 +
     Math.cos(radians(latitude)) * Math.cos(radians(lat)) * Math.sin(radians(lon - longitude) / 2) ** 2;
@@ -83,42 +113,69 @@ export function createNearbyCharging(config, fetcher = fetch, clock = Date.now) 
   const { latitude, longitude, chargingRadius: radius = 200 } = config;
   const sessions = Object.entries(chargingProfiles).map(([vehicle, { kwh }]) =>
     [vehicle, { kwh: config.chargingKwh?.[vehicle] ?? kwh, startFee: config.chargingStartFee ?? publicStartFee }]);
-  let tariffCache = new Map(), nextTariffCheck = 0, expires = 0;
-  return singleFlight(async () => {
+  let tariffCache = new Map(), nextTariffCheck = 0, expires = 0, pendingTariffs = null, tariffUnavailable = false;
+  const cacheReady = config.chargingCacheFile && !config.demo ? restoreTariffs(config.chargingCacheFile, clock).then(snapshot => {
+    if (!snapshot) return;
+    tariffCache = snapshot.tariffs;
+    nextTariffCheck = snapshot.refreshedAt + daily;
+    expires = snapshot.refreshedAt + 7 * daily;
+  }) : null;
+
+  const loadLocations = singleFlight(async () => {
+    const latDelta = radius / earthRadius * 180 / Math.PI;
+    const lonDelta = latDelta / Math.cos(radians(latitude));
+    const bbox = [longitude - lonDelta, latitude - latDelta, longitude + lonDelta, latitude + latDelta]
+      .map(value => value.toFixed(7)).join(',');
+    const { body } = await boundedFetch(`${locationsUrl}?bbox=${bbox}`, {}, fetcher, 2 * 1024 * 1024);
+    const { features } = JSON.parse(body);
+    if (!Array.isArray(features) || features.length >= 1000) throw new Error('Incomplete NDW locations');
+    return features.flatMap(({ id, geometry, properties }) => {
+      const [lon, lat] = geometry?.coordinates ?? [];
+      if (!properties || !Number.isFinite(lat) || !Number.isFinite(lon)) return [];
+      const distance = distanceFrom(latitude, longitude, lat, lon);
+      return distance <= radius ? [{ id, properties, distance }] : [];
+    });
+  }, 60000, clock);
+
+  async function refreshTariffs(keys) {
+    await cacheReady;
+    if (pendingTariffs) return pendingTariffs;
+    const now = clock();
+    if (!keys.size || now < nextTariffCheck) return;
+    pendingTariffs = readTariffs(keys, fetcher).then(async tariffs => {
+      tariffCache = tariffs;
+      tariffUnavailable = false;
+      nextTariffCheck = now + daily;
+      expires = now + 7 * daily;
+      if (config.chargingCacheFile) {
+        try {
+          await storeTariffs(config.chargingCacheFile, now, tariffs);
+        } catch {
+          console.warn('Could not persist the EnergyDeck charging tariff cache');
+        }
+      }
+    }).catch(() => {
+      // Keep the last successful tariff snapshot while retrying a failed download.
+      nextTariffCheck = clock() + 300000;
+      tariffUnavailable = true;
+    }).finally(() => { pendingTariffs = null; });
+    return pendingTariffs;
+  }
+
+  return async ({ waitForTariffs = true } = {}) => {
     const base = { radius, sessionKwh: legacySession.kwh, stations: [], best: null,
       profiles: Object.fromEntries(sessions.map(([vehicle, { kwh }]) => [vehicle, { sessionKwh: kwh, stations: [], best: null }])),
       startFee: sessions[0][1].startFee };
     if (config.demo || !Number.isFinite(latitude) || !Number.isFinite(longitude) ||
         Math.abs(latitude) >= 89 || Math.abs(longitude) > 180) return { ...base, status: 'unconfigured' };
     try {
-      let tariffUnavailable = false;
-      const latDelta = radius / earthRadius * 180 / Math.PI;
-      const lonDelta = latDelta / Math.cos(radians(latitude));
-      const bbox = [longitude - lonDelta, latitude - latDelta, longitude + lonDelta, latitude + latDelta]
-        .map(value => value.toFixed(7)).join(',');
-      const { body } = await boundedFetch(`${locationsUrl}?bbox=${bbox}`, {}, fetcher, 2 * 1024 * 1024);
-      const { features } = JSON.parse(body);
-      if (!Array.isArray(features) || features.length >= 1000) throw new Error('Incomplete NDW locations');
-      const nearby = features.flatMap(({ id, geometry, properties }) => {
-        const [lon, lat] = geometry?.coordinates ?? [];
-        if (!properties || !Number.isFinite(lat) || !Number.isFinite(lon)) return [];
-        const distance = distanceFrom(latitude, longitude, lat, lon);
-        return distance <= radius ? [{ id, properties, distance }] : [];
-      });
+      const nearby = await loadLocations();
       const keys = new Set(nearby.flatMap(({ properties: p }) =>
         (p.availabilities ?? []).flatMap(group => (group.tariff_ids ?? []).map(id => tariffKey(p.cpo_id, id)))));
+      await cacheReady;
+      const refresh = refreshTariffs(keys);
+      if (waitForTariffs) await refresh;
       const now = clock();
-      if (keys.size && now >= nextTariffCheck) {
-        nextTariffCheck = now + 86400000;
-        try {
-          tariffCache = await readTariffs(keys, fetcher);
-          expires = clock() + 7 * 86400000;
-        } catch {
-          // Keep the last successful tariff snapshot while retrying a failed download.
-          nextTariffCheck = clock() + 300000;
-          tariffUnavailable = true;
-        }
-      }
       function compareStations(session) {
         const stations = nearby.map(({ id, properties: p, distance }) => {
           const groups = p.availabilities ?? [];
@@ -165,10 +222,11 @@ export function createNearbyCharging(config, fetcher = fetch, clock = Date.now) 
       }
       const profiles = Object.fromEntries(sessions.map(([vehicle, session]) => [vehicle, compareStations(session)]));
       const tariffStatus = [...tariffCache.keys()].some(key => keys.has(key)) && clock() < expires ? 'matched' :
-        tariffUnavailable || (keys.size > 0 && clock() >= expires) ? 'unavailable' : 'unmatched';
+        !waitForTariffs && keys.size && now >= nextTariffCheck ? 'loading' :
+        tariffUnavailable ? 'unavailable' : 'unmatched';
       return { ...base, status: 'ok', ...compareStations(legacySession), profiles, tariffStatus };
     } catch {
       return { ...base, status: 'unavailable' };
     }
-  }, 60000, clock);
+  };
 }

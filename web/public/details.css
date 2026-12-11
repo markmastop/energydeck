@@ -256,15 +256,17 @@ dialog p { font-size: 14px; line-height: 1.6; color: var(--muted); }
 .sunshine-heading { color:var(--yellow); font-size:12px; line-height:1.5; margin:10px 0 0; }
 .sunshine-heading.muted { color:var(--muted); }
 
-.energy-overview { grid-column:1 / -1; display:grid; gap:14px; min-width:0; align-items:stretch; }
-.energy-actions { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:14px; min-width:0; align-items:stretch; }
+.energy-overview { grid-column:1 / -1; display:grid; gap:var(--overview-gap); min-width:0; align-items:stretch; }
+.energy-actions { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:var(--overview-gap); min-width:0; align-items:stretch; }
 .topbar { display:grid; grid-template-columns:auto minmax(0,1fr) auto; gap:24px; }
 .topbar .page-heading { margin:0; min-width:0; gap:16px; }
 .topbar .dashboard-date { white-space:nowrap; }
 .topbar .header-actions { grid-column:3; }
 .topbar .status { white-space:nowrap; }
 .energy-overview .chart-panel, .energy-actions > .panel { grid-column:auto; grid-row:auto; }
-#page-overview { gap:14px; align-items:start; }
+#dashboard { --overview-gap:14px; }
+#dashboard > .notice { margin-bottom:var(--overview-gap); }
+#page-overview { gap:var(--overview-gap); align-items:start; }
 #page-overview .panel { padding:18px; }
 #page-overview .chart-info { margin-top:12px; }
 #page-overview #price-chart { height:290px; }
@@ -277,7 +279,7 @@ dialog p { font-size: 14px; line-height: 1.6; color: var(--muted); }
 #page-overview .charger-body strong { font-size:16px; }
 #page-overview .charger-body p { margin:5px 0; font-size:11px; }
 #page-overview .ev-icon { width:42px; height:42px; flex-shrink:0; font-size:27px; }
-#page-overview .totals { grid-column:1 / -1; grid-template-columns:repeat(3,minmax(0,1fr)); gap:12px; }
+#page-overview .totals { grid-column:1 / -1; grid-template-columns:repeat(3,minmax(0,1fr)); gap:var(--overview-gap); }
 #page-overview .stat { grid-template-columns:36px 1fr; column-gap:12px; row-gap:4px; padding:14px; }
 #page-overview .stat-icon { grid-row:span 3; width:36px; height:36px; font-size:22px; }
 #page-overview .stat > span:nth-child(2) { grid-column:auto; min-height:0; }
@@ -286,7 +288,7 @@ dialog p { font-size: 14px; line-height: 1.6; color: var(--muted); }
 #page-overview .card-tabs { margin-bottom:12px; }
 #page-overview .weather-summary { margin-top:12px; gap:10px; }
 #page-overview .rain-heading { margin-top:12px; }
-.display-header { padding:18px; gap:12px; margin-bottom:14px; }
+.display-header { padding:18px; gap:12px; margin-bottom:var(--overview-gap); }
 .display-header .hero-value { margin-top:8px; }
 .display-status-icons { padding-top:6px; }
 
@@ -308,11 +310,9 @@ dialog p { font-size: 14px; line-height: 1.6; color: var(--muted); }
   .topbar .page-heading .status { max-width:none; }
 }
 @media (max-width:600px) {
-  .energy-actions { gap:10px; }
-  #page-overview, .energy-overview { gap:12px; }
+  #dashboard { --overview-gap:12px; }
   #page-overview .panel { padding:15px; }
   #page-overview #price-chart { height:280px; }
-  #page-overview .totals { gap:8px; }
   #page-overview .stat { grid-template-columns:1fr; gap:5px; padding:12px 9px; }
   #page-overview .stat-icon { display:none; }
   #page-overview .stat strong { font-size:22px; }

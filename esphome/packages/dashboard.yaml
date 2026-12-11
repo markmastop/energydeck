@@ -2,8 +2,17 @@
 # keeping the simulator and physical display layout identical.
 substitutions:
   compact_home: 0
-  cat_feeding_space: ${43 * compact_home}
-  price_tabs_y: ${168 + cat_feeding_space}
+  # Keep the dashboard cards six pixels apart. The price tabs are attached to their plot.
+  home_card_gap: 6
+  price_tabs_y: ${168 + 44 * compact_home}
+  price_overview_height: ${262 - 26 * compact_home}
+  home_controls_y: ${price_tabs_y + 32 + price_overview_height + home_card_gap}
+  home_controls_height: 100
+  home_control_width: ${(452 - home_card_gap) // 2}
+  home_detail_y: ${home_controls_y + home_controls_height + home_card_gap}
+  home_detail_tab_height: 40
+  home_detail_height: ${3 * home_detail_tab_height + 2 * home_card_gap}
+  home_weather_y: ${home_detail_y + home_detail_height + home_card_gap}
 
 interval:
   - interval: 1s
@@ -377,7 +386,7 @@ lvgl:
             x: 14
             y: ${price_tabs_y + 32}
             width: 452
-            height: ${262 - 26 * compact_home}
+            height: ${price_overview_height}
             radius: 8
             bg_color: 0x0F1712
             border_color: 0x343A37
@@ -1578,9 +1587,9 @@ lvgl:
             on_click:
               - script.execute: open_battery_page
             x: 14
-            y: ${466 - 28 * compact_home + cat_feeding_space}
-            width: 220
-            height: 100
+            y: ${home_controls_y}
+            width: ${home_control_width}
+            height: ${home_controls_height}
             radius: 8
             bg_color: 0x0F1712
             border_color: 0x343A37
@@ -1653,10 +1662,10 @@ lvgl:
                 long_mode: DOT
         - obj:
             id: ev_card
-            x: 246
-            y: ${466 - 28 * compact_home + cat_feeding_space}
-            width: 220
-            height: 100
+            x: ${14 + home_control_width + home_card_gap}
+            y: ${home_controls_y}
+            width: ${home_control_width}
+            height: ${home_controls_height}
             radius: 8
             bg_color: 0x0F1712
             border_color: 0x343A37
@@ -1787,9 +1796,9 @@ lvgl:
             id: gas_card
             hidden: false
             x: 14
-            y: ${576 - 33 * compact_home + cat_feeding_space}
+            y: ${home_detail_y}
             width: 294
-            height: 140
+            height: ${home_detail_height}
             radius: 8
             bg_color: 0x0F1712
             border_color: 0x343A37
@@ -1929,9 +1938,9 @@ lvgl:
             id: music_card
             hidden: true
             x: 14
-            y: ${576 - 33 * compact_home + cat_feeding_space}
+            y: ${home_detail_y}
             width: 294
-            height: 140
+            height: ${home_detail_height}
             radius: 8
             bg_color: 0x0F1712
             border_color: 0x343A37
@@ -2109,9 +2118,9 @@ lvgl:
             id: extra_card
             hidden: true
             x: 14
-            y: ${576 - 33 * compact_home + cat_feeding_space}
+            y: ${home_detail_y}
             width: 294
-            height: 140
+            height: ${home_detail_height}
             radius: 8
             bg_color: 0x0F1712
             border_color: 0x343A37
@@ -2401,10 +2410,10 @@ lvgl:
         - button:
             id: gas_tab
             pad_all: 0
-            x: 322
-            y: ${579 - 33 * compact_home + cat_feeding_space}
-            width: 124
-            height: 34
+            x: ${14 + 294 + home_card_gap}
+            y: ${home_detail_y}
+            width: ${452 - 294 - home_card_gap}
+            height: ${home_detail_tab_height}
             radius: 6
             bg_color: 0x18231E
             border_color: 0x34463C
@@ -2427,10 +2436,10 @@ lvgl:
         - button:
             id: music_tab
             pad_all: 0
-            x: 322
-            y: ${629 - 33 * compact_home + cat_feeding_space}
-            width: 124
-            height: 34
+            x: ${14 + 294 + home_card_gap}
+            y: ${home_detail_y + 1 * (home_detail_tab_height + home_card_gap)}
+            width: ${452 - 294 - home_card_gap}
+            height: ${home_detail_tab_height}
             radius: 6
             bg_color: 0x18231E
             border_color: 0x34463C
@@ -2453,10 +2462,10 @@ lvgl:
         - button:
             id: extra_tab
             pad_all: 0
-            x: 322
-            y: ${679 - 33 * compact_home + cat_feeding_space}
-            width: 124
-            height: 34
+            x: ${14 + 294 + home_card_gap}
+            y: ${home_detail_y + 2 * (home_detail_tab_height + home_card_gap)}
+            width: ${452 - 294 - home_card_gap}
+            height: ${home_detail_tab_height}
             radius: 6
             bg_color: 0x294E77
             border_color: 0x5799E4
@@ -2480,7 +2489,7 @@ lvgl:
         - obj:
             id: shared_weather_card
             x: 14
-            y: ${722 - 36 * compact_home + cat_feeding_space}
+            y: ${home_weather_y}
             width: 452
             height: 64
             radius: 8

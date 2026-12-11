@@ -3,17 +3,18 @@ import { pipeline } from 'node:stream/promises';
 import { createGunzip } from 'node:zlib';
 import { JSONParser } from '@streamparser/json';
 import { boundedFetch, singleFlight } from './net.mjs';
+import { chargingProfiles, publicStartFee } from './public/charging-profiles.js';
 
 const locationsUrl = 'https://dotnl.ndw.nu/api/rest/geojson/dynamic-road-status/charge-point-data/v1/features';
 const tariffsUrl = 'https://opendata.ndw.nu/charging_point_tariffs_ocpi.json.gz';
 const earthRadius = 6371000;
-const sessionKwh = 20;
+const legacySession = { kwh: 20 };
 const maxAcKw = 11;
 const radians = degrees => degrees * Math.PI / 180;
 const tariffKey = (party, id) => JSON.stringify([party, id]);
 const localDate = new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Amsterdam' });
 
-export function chargingQuote(tariff, watts, now, fallbackVat) {
+export function chargingQuote(tariff, watts, now, fallbackVat, { kwh: sessionKwh, startFee } = legacySession) {
   if (tariff?.currency !== 'EUR' || ![null, undefined, 'AD_HOC_PAYMENT', 'REGULAR'].includes(tariff.type) ||
       tariff.min_price || tariff.max_price || tariff.elements?.length !== 1) return null;
   const seconds = sessionKwh / Math.min(watts / 1000, maxAcKw) * 3600;
@@ -29,9 +30,11 @@ export function chargingQuote(tariff, watts, now, fallbackVat) {
     restrictions.start_date && localDate.format(now) < restrictions.start_date ||
     restrictions.end_date && localDate.format(until) >= restrictions.end_date)) return null;
   if (!Array.isArray(components) || !components.length) return null;
-  let cost = 0, energyRate = null, confirmed = ['AD_HOC_PAYMENT', 'REGULAR'].includes(tariff.type);
+  let cost = startFee ?? 0, energyRate = null, confirmed = ['AD_HOC_PAYMENT', 'REGULAR'].includes(tariff.type);
   const types = new Set();
   for (const { type, price, vat, step_size: step } of components) {
+    // A configured driver session fee replaces the operator's reported flat fee.
+    if (type === 'FLAT' && startFee != null) continue;
     if (!Number.isFinite(price) || price < 0 || !Number.isInteger(step) || step < 1 ||
         vat != null && (!Number.isFinite(vat) || vat < 0) || types.has(type)) return null;
     types.add(type);
@@ -80,7 +83,7 @@ export function createNearbyCharging(config, fetcher = fetch, clock = Date.now) 
   const { latitude, longitude, chargingRadius: radius = 200 } = config;
   let tariffCache = new Map(), nextTariffCheck = 0, expires = 0;
   return singleFlight(async () => {
-    const base = { radius, sessionKwh, stations: [], best: null };
+    const base = { radius, sessionKwh: legacySession.kwh, stations: [], best: null };
     if (config.demo || !Number.isFinite(latitude) || !Number.isFinite(longitude) ||
         Math.abs(latitude) >= 89 || Math.abs(longitude) > 180) return { ...base, status: 'unconfigured' };
     try {
@@ -109,48 +112,53 @@ export function createNearbyCharging(config, fetcher = fetch, clock = Date.now) 
           // Keep the last successful tariff snapshot until its expiry.
         }
       }
-      const stations = nearby.map(({ id, properties: p, distance }) => {
-        const groups = p.availabilities ?? [];
-        const statusAge = now - Date.parse(p.last_updated);
-        // Some operators are refreshed by NDW only once a day.
-        const statusKnown = statusAge >= 0 && statusAge < 86400000;
-        const available = groups.some(group => group.available > 0);
-        // DOT-NL can report open=false even for street chargers with free connectors.
-        // Use the reported connector count for availability, keeping the age check.
-        const status = !statusKnown ? 'unknown' : available ? 'available' :
-          groups.length && groups.every(group => group.available === 0) ? 'occupied' : 'unknown';
-        const quotes = [], availableQuotes = [];
-        for (const group of groups) {
-          if (group.connector_type !== 'IEC_62196_T2' || !['AC1', 'AC2', 'AC3'].includes(group.power_type)) continue;
-          const groupQuotes = [];
-          for (const id of group.tariff_ids ?? []) {
-            const tariff = clock() < expires ? tariffCache.get(tariffKey(p.cpo_id, id)) : null;
-            const quote = chargingQuote(tariff, group.power_max, now, config.vat ?? 21);
-            if (!quote) continue;
-            quotes.push(quote);
-            if (quote.confirmed && quote.energyRate != null) groupQuotes.push(quote);
+      function compareStations(session) {
+        const stations = nearby.map(({ id, properties: p, distance }) => {
+          const groups = p.availabilities ?? [];
+          const statusAge = now - Date.parse(p.last_updated);
+          // Some operators are refreshed by NDW only once a day.
+          const statusKnown = statusAge >= 0 && statusAge < 86400000;
+          const available = groups.some(group => group.available > 0);
+          // DOT-NL can report open=false even for street chargers with free connectors.
+          // Use the reported connector count for availability, keeping the age check.
+          const status = !statusKnown ? 'unknown' : available ? 'available' :
+            groups.length && groups.every(group => group.available === 0) ? 'occupied' : 'unknown';
+          const quotes = [], availableQuotes = [];
+          for (const group of groups) {
+            if (group.connector_type !== 'IEC_62196_T2' || !['AC1', 'AC2', 'AC3'].includes(group.power_type)) continue;
+            const groupQuotes = [];
+            for (const id of group.tariff_ids ?? []) {
+              const tariff = clock() < expires ? tariffCache.get(tariffKey(p.cpo_id, id)) : null;
+              const quote = chargingQuote(tariff, group.power_max, now, config.vat ?? 21, session);
+              if (!quote) continue;
+              quotes.push(quote);
+              if (quote.confirmed && quote.energyRate != null) groupQuotes.push(quote);
+            }
+            const cheapest = groupQuotes.sort(byCost)[0];
+            if (status === 'available' && group.available > 0 && cheapest)
+              availableQuotes.push({ quote: cheapest, free: group.available });
           }
-          const cheapest = groupQuotes.sort(byCost)[0];
-          if (status === 'available' && group.available > 0 && cheapest)
-            availableQuotes.push({ quote: cheapest, free: group.available });
-        }
-        quotes.sort((a, b) => Number(b.confirmed) - Number(a.confirmed) || byCost(a, b));
-        availableQuotes.sort((a, b) => byCost(a.quote, b.quote));
-        const offer = availableQuotes[0]?.quote;
-        const free = offer ? availableQuotes.filter(({ quote }) =>
-          quote.cost === offer.cost && quote.energyRate === offer.energyRate && quote.regular === offer.regular)
-          .reduce((sum, group) => sum + group.free, 0) : 0;
-        return {
-          name: String(p.address || p.operator_name || id || '').slice(0, 88),
-          distance: Math.round(distance), status, quote: offer ?? quotes[0] ?? null,
-          availableQuote: offer, free,
-        };
-      });
-      stations.sort((a, b) => a.distance - b.distance);
-      const best = stations.filter(row => row.availableQuote)
-        .sort((a, b) => byCost(a.availableQuote, b.availableQuote))[0];
-      return { ...base, status: 'ok', stations: stations.map(({ availableQuote, free, ...station }) => station),
-        best: best ? { name: best.name, distance: best.distance, free: best.free, cost: best.availableQuote.cost, energyRate: best.availableQuote.energyRate } : null };
+          quotes.sort((a, b) => Number(b.confirmed) - Number(a.confirmed) || byCost(a, b));
+          availableQuotes.sort((a, b) => byCost(a.quote, b.quote));
+          const offer = availableQuotes[0]?.quote;
+          const free = offer ? availableQuotes.filter(({ quote }) =>
+            quote.cost === offer.cost && quote.energyRate === offer.energyRate && quote.regular === offer.regular)
+            .reduce((sum, group) => sum + group.free, 0) : 0;
+          return {
+            name: String(p.address || p.operator_name || id || '').slice(0, 88),
+            distance: Math.round(distance), status, quote: offer ?? quotes[0] ?? null,
+            availableQuote: offer, free,
+          };
+        });
+        stations.sort((a, b) => a.distance - b.distance);
+        const best = stations.filter(row => row.availableQuote)
+          .sort((a, b) => byCost(a.availableQuote, b.availableQuote))[0];
+        return { sessionKwh: session.kwh, stations: stations.map(({ availableQuote, free, ...station }) => station),
+          best: best ? { name: best.name, distance: best.distance, free: best.free, cost: best.availableQuote.cost, energyRate: best.availableQuote.energyRate } : null };
+      }
+      const profiles = Object.fromEntries(Object.entries(chargingProfiles).map(([vehicle, { kwh }]) =>
+        [vehicle, compareStations({ kwh, startFee: publicStartFee })]));
+      return { ...base, status: 'ok', ...compareStations(legacySession), profiles };
     } catch {
       return { ...base, status: 'unavailable' };
     }

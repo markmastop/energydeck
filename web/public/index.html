@@ -55,7 +55,6 @@
       </section>
       <p id="notice" class="notice" role="status" hidden></p>
       <section id="page-overview" class="dashboard-grid">
-          <button id="nearby-charging-home" class="panel nearby-charging-home" type="button" data-open="energy" hidden></button>
         <div class="energy-overview">
           <section id="cat-feeding" class="cat-feeding panel" aria-labelledby="cat-feeding-title">
             <div class="cat-feeding-copy">
@@ -90,7 +89,22 @@
           </section>
           <div class="energy-actions">
             <section class="battery-panel panel" aria-labelledby="battery-title"><div class="section-top"><h2 id="battery-title" data-i18n="battery"></h2><span class="source">Sessy</span></div><div class="battery-heading"><strong id="battery-level">—</strong><span id="battery-status" class="muted"></span></div><progress id="battery-progress" max="100" value="0" data-i18n-aria="battery"></progress><div class="battery-energy"><span id="battery-energy">—</span><span id="battery-goal">—</span></div><div class="battery-plan"><div class="battery-plan-heading"><span id="battery-plan-status">—</span><span id="battery-plan-rate"></span></div></div><span class="battery-open-hint" data-i18n="batteryPlanDetail"></span><button class="battery-card-open" type="button" data-open="battery" data-i18n-aria="batteryDetails"></button><div class="card-foot"><span data-i18n="batteryPower"></span><strong id="battery-power">—</strong></div></section>
-            <section class="charger-panel panel" aria-labelledby="charger-title"><div class="section-top"><h2 id="charger-title" data-i18n="charger"></h2><span class="source">EV</span></div><div class="charger-body"><span class="ev-icon" aria-hidden="true">↯</span><div><strong id="charger-status">—</strong><p id="charger-power" class="muted"></p></div></div><div class="ev-price-advice"><h3 data-i18n="evPlanTitle"></h3><p id="ev-plan-status" class="ev-plan-status"></p></div><p class="fineprint muted" data-i18n="evPlanSummary"></p><div class="card-foot"><button id="charge-button" class="action-button" type="button" data-i18n="startCharge" disabled></button><span id="charge-message" role="status"></span></div></section>
+            <section class="charger-panel panel" aria-labelledby="charger-title">
+              <div class="section-top">
+                <h2 id="charger-title" data-i18n="nearbyChargingCar"></h2>
+                <div class="segmented vehicle-choice" role="group" data-i18n-aria="nearbyChargingVehicle">
+                  <button type="button" data-vehicle="mini" aria-pressed="true">Mini</button>
+                  <button type="button" data-vehicle="volvo" aria-pressed="false">Volvo</button>
+                </div>
+              </div>
+              <button id="nearby-charging-home" class="charger-advice" type="button" data-open="energy">
+                <strong id="charger-status">—</strong>
+                <span id="charger-power" class="muted"></span>
+                <span id="ev-plan-status" class="ev-plan-status"></span>
+                <span class="muted" data-i18n="nearbyChargingCompare"></span>
+              </button>
+              <div class="card-foot"><button id="charge-button" class="action-button" type="button" data-i18n="startCharge" disabled></button><span id="charge-message" role="status"></span></div>
+            </section>
           </div>
         </div>
         <section class="totals" data-i18n-aria="today"><div class="panel stat"><span class="stat-icon" aria-hidden="true">↯</span><span data-i18n="electricityToday"></span><strong id="electricity-day">—</strong><small>kWh · <span data-i18n="toggleTotals"></span></small></div><div class="panel stat"><span class="stat-icon yellow" aria-hidden="true">☀</span><span data-i18n="solarToday"></span><strong id="solar-day">—</strong><small>kWh · <span data-i18n="toggleTotals"></span></small></div><div class="panel stat"><span class="stat-icon blue" aria-hidden="true">♨</span><span data-i18n="gasToday"></span><strong id="gas-day">—</strong><small>m³</small></div></section>
@@ -123,6 +137,10 @@
         <section class="panel"><div class="section-top"><h2 data-i18n="electricityGraph"></h2><span class="source">Homey Insights · kW</span></div><p id="history-power-status" class="muted"></p><svg id="history-power" viewBox="0 0 720 200" role="img" data-i18n-aria="electricityGraph"></svg><div class="graph-legend"><span class="import-legend" data-i18n="import"></span><span class="export-legend" data-i18n="export"></span></div></section>
         <section id="nearby-charging" class="panel" aria-labelledby="nearby-charging-title">
           <div class="section-top"><h2 id="nearby-charging-title" data-i18n="nearbyCharging"></h2><span class="source">NDW</span></div>
+          <div class="segmented vehicle-choice" role="group" data-i18n-aria="nearbyChargingVehicle">
+            <button type="button" data-vehicle="mini" aria-pressed="true">Mini</button>
+            <button type="button" data-vehicle="volvo" aria-pressed="false">Volvo</button>
+          </div>
           <p id="nearby-charging-summary"></p>
           <button id="nearby-charging-refresh" type="button" class="quiet" data-i18n="nearbyChargingCheck"></button>
           <p id="nearby-charging-status" class="muted"></p>

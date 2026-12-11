@@ -194,18 +194,6 @@ script:
             }
           }
 
-          // The nearby charging recommendation only occupies this row when visible.
-          // Expand upward into that row while keeping the price tabs in place.
-          static bool compact = true;
-          const bool recommendation_visible = !lv_obj_has_flag(id(nearby_charging_home), LV_OBJ_FLAG_HIDDEN);
-          if (compact != recommendation_visible) {
-            compact = recommendation_visible;
-            lv_obj_set_y(id(cat_feeding_card), compact ? 170 : 151);
-            lv_obj_set_height(id(cat_feeding_card), compact ? 36 : 55);
-            for (auto *button : {id(cat_feeding_lieke), id(cat_feeding_saar), id(cat_feeding_done)})
-              lv_obj_set_height(button, compact ? 30 : 47);
-          }
-
           const auto &display_state = shared ? id(cat_homey_state) : feeding;
           const bool ready = now.is_valid() && (!shared || id(cat_homey_ready));
           const auto person = ready ? display_state.person(day) : Feeding::UNSET;
@@ -253,9 +241,9 @@ lvgl:
         - obj:
             id: cat_feeding_card
             x: 14
-            y: 170
+            y: 151
             width: 452
-            height: 36
+            height: 55
             radius: 8
             border_width: 1
             border_color: 0x343A37
@@ -352,7 +340,7 @@ lvgl:
                   x: 262
                   y: 3
                   width: 83
-                  height: 30
+                  height: 47
                   pad_all: 0
                   radius: 6
                   bg_color: 0x18231E
@@ -372,7 +360,7 @@ lvgl:
                   x: 352
                   y: 3
                   width: 88
-                  height: 30
+                  height: 47
                   pad_all: 0
                   radius: 6
                   bg_color: 0x18231E
@@ -392,7 +380,7 @@ lvgl:
                   x: 308
                   y: 3
                   width: 132
-                  height: 30
+                  height: 47
                   pad_all: 0
                   radius: 6
                   bg_color: 0x18231E

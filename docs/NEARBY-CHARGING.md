@@ -7,9 +7,12 @@ The default is 200 metres. The supported range is 25–1000 metres. Restart the
 web service and rebuild the firmware after changing the setting. Distances are
 straight-line distances.
 
-Tap the car in the header or open the nearby charging panel to check
-availability. Both clients query [NDW DOT-NL](https://docs.ndw.nu/data-uitwisseling/interface-beschrijvingen/dafne-api/dafne_api_consumer_pull/)
-when requested. The display calls NDW directly and needs internet access.
+Choose **Mini** or **Volvo** in the Auto card next to the home battery.
+The selection is saved on each display or browser. The card refreshes availability
+about once a minute while the dashboard is in use and the car is idle. Tap the
+Auto card or the car icon for a manual refresh and the station list. Both clients
+query [NDW DOT-NL](https://docs.ndw.nu/data-uitwisseling/interface-beschrijvingen/dafne-api/dafne_api_consumer_pull/).
+The display calls NDW directly and needs internet access.
 
 Each display remembers the tariff IDs from its first availability check. It
 downloads the national tariff stream after that check, then at most once per
@@ -23,24 +26,23 @@ unknown.
 
 ## What the comparison shows
 
-The green arrow by the car and the row on Home show the cheapest free Type 2 AC connector when the estimated
-session costs less than the same energy at today's current home tariff. It
-requires a compatible connector reported free and a regular operator or ad hoc
-tariff with known VAT on non-zero components. The row shows the number of free
-connectors at that rate, the address, the kWh price and the session savings.
-The connector count can indicate availability even when the DOT-NL opening flag
-is false. The regular tariff is labelled as such in the details. The web Energy
-page shows every reported location inside the radius. On ESP, open Elec and tap
-**Chargers** for the same list, five entries per page.
+The Auto card and green arrow recommend a public charger when a free Type 2
+AC connector has a confirmed quote below both the current home tariff and the
+cheapest future home window when that window is known. If a future home window
+is cheaper than charging now and no confirmed public offer beats it, the card
+shows when to charge at home. Live charging status takes priority. The station
+list shows the available offers and their estimated total session costs.
 
-The estimate uses 20 metered kWh. Home now uses the current quarter-hour rate,
-and the later estimate uses the average rate of the cheapest future six-hour
-window from the existing EV plan. Street estimates include supported energy,
-start and charging-time fees, with the OCPI billing increments. Time costs
-assume up to 11 kW AC, limited by the connector. Complex tariffs and missing
-prices show as unknown. If the tariff type or VAT is unspecified, a calculable
-estimate is marked unconfirmed and excluded from the home recommendation.
-The ESP displays fixed energy tariffs with known VAT. Tariffs with extra fees
-or time restrictions require the web comparison. Separate parking costs,
-charging losses, and the driver's roaming or charge-card
-agreement are outside the estimate.
+The Mini profile uses **17 metered kWh** based on the observed session from
+57% to 100%. The Volvo profile uses **18 metered kWh**. These are comparison
+sessions selected by the user. The public quote uses a fixed **€0.75 start fee**
+in place of any operator flat fee for these profiles. The legacy 20 kWh API
+quote keeps the operator tariff for existing consumers.
+
+Home now uses the current quarter-hour rate. Home later uses the mean rate of
+the cheapest future six-hour window from the EV plan. Public estimates use
+regular operator or ad hoc tariffs. The web includes supported time costs and
+billing increments, using up to 11 kW AC subject to the connector's limit.
+The ESP handles fixed energy tariffs with known VAT and compatible billing
+increments. Unknown or unconfirmed prices are excluded from recommendations.
+The estimates exclude separate parking fees and any other roaming charges.

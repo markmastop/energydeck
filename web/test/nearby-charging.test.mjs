@@ -22,6 +22,10 @@ test('includes energy, start fees, time rounding and VAT in the 20 kWh quote', (
   t.elements[0].price_components.push({ type: 'FLAT', price: 1, vat: 21, step_size: 1 },
     { type: 'TIME', price: 1, vat: 21, step_size: 3600 });
   assert.deepEqual(chargingQuote(t, 11000, now, 21), { cost: 10.89, energyRate: 0.363, confirmed: true });
+  assert.deepEqual(chargingQuote(t, 11000, now, 21, { kwh: 17, startFee: 0.75 }),
+    { cost: 9.34, energyRate: 0.363, confirmed: true });
+  assert.deepEqual(chargingQuote(t, 11000, now, 21, { kwh: 18, startFee: 0.75 }),
+    { cost: 9.7, energyRate: 0.363, confirmed: true });
   t.elements[0].restrictions = { min_duration: 600 };
   assert.equal(chargingQuote(t, 11000, now, 21), null);
 });
@@ -47,6 +51,10 @@ test('chooses the cheapest confirmed free connector and keeps other in-radius st
   const result = await load();
   assert.equal(result.radius, 200);
   assert.deepEqual(result.best, { name: 'cheaper', distance: 50, free: 2, cost: 7.26, energyRate: 0.363 });
+  assert.equal(result.profiles.mini.sessionKwh, 17);
+  assert.equal(result.profiles.mini.best.cost, 6.92);
+  assert.equal(result.profiles.volvo.sessionKwh, 18);
+  assert.equal(result.profiles.volvo.best.cost, 7.28);
   assert.equal(result.stations.length, 7);
   const stations = Object.fromEntries(result.stations.map(row => [row.name, row]));
   assert.equal(stations.occupied.status, 'occupied');
@@ -75,6 +83,9 @@ test('device token grants access to the paginated charging read only', async t =
   t.after(() => server.close());
   await new Promise((resolve, reject) => server.listen(0, '127.0.0.1', resolve).once('error', reject));
   const base = `http://127.0.0.1:${server.address().port}`;
+  const profileScript = await fetch(base + '/charging-profiles.js');
+  assert.equal(profileScript.status, 200);
+  assert.match(await profileScript.text(), /publicStartFee = 0\.75/);
   const device = '/api/display/nearby-charging?page=2';
   assert.equal((await fetch(base + device)).status, 401);
   const headers = { Authorization: `Bearer ${token}` };

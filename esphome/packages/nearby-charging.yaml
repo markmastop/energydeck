@@ -6,20 +6,19 @@ nearby_charging:
   radius: ${charging_radius}
 
 globals:
+  - id: ev_vehicle_is_volvo
+    type: bool
+    restore_value: true
+    initial_value: 'false'
   - id: nearby_charging_page
     type: int
     initial_value: '0'
   - id: nearby_charging_best_cost
     type: float
     initial_value: 'NAN'
-  - id: nearby_charging_best_name
-    type: std::string
   - id: nearby_charging_best_free
     type: int
     initial_value: '0'
-  - id: nearby_charging_best_rate
-    type: float
-    initial_value: 'NAN'
   - id: nearby_charging_fetched
     type: uint32_t
     initial_value: '0'
@@ -29,11 +28,29 @@ interval:
     startup_delay: 30s
     then:
       - script.execute: refresh_nearby_tariffs
+  - interval: 1min
+    startup_delay: 12s
+    then:
+      - if:
+          condition:
+            lambda: return id(detail_page_open) == 0 && !id(music_page_open) && !id(charger_is_charging);
+          then:
+            - script.execute: refresh_nearby_charging
   - interval: 1s
     then:
       - script.execute: render_nearby_charging_costs
 
 script:
+  - id: select_ev_vehicle
+    parameters:
+      volvo: bool
+    then:
+      - lambda: |-
+          id(ev_vehicle_is_volvo) = volvo;
+          if (!id(refresh_nearby_charging).is_running())
+            id(render_nearby_charging_rows).execute();
+      - script.execute: render_nearby_charging_costs
+
   - id: show_nearby_charging
     then:
       - lambda: lv_obj_clear_flag(id(nearby_charging_panel), LV_OBJ_FLAG_HIDDEN);
@@ -54,51 +71,79 @@ script:
           const auto now = id(energydeck_time).now();
           const auto &prices = id(battery_detail_prices);
           const int q = prices.quarter(now.timestamp);
-          // The all-in series is in cents/kWh. The sample session uses 20 metered kWh.
-          constexpr float sample_kwh = 20.0f;
+          // Mini uses the measured 57–100% session; Volvo uses an 18 kWh session.
+          const int kwh = id(ev_vehicle_is_volvo) ? 18 : 17;
           const float home = now.is_valid() && prices.start <= now.timestamp && q >= 0 && q < prices.count
-              ? prices.values[q] * sample_kwh / 100.0f : NAN;
-          const float saving = std::round((home - id(nearby_charging_best_cost)) * 100) / 100.0f;
-          const bool cheaper = id(nearby_charging_fetched) != 0 && millis() - id(nearby_charging_fetched) < 90000 &&
-              saving > 0 && id(nearby_charging_best_free) > 0 && std::isfinite(id(nearby_charging_best_rate));
-          if (cheaper) {
-            lv_obj_clear_flag(id(nearby_charging_icon)->obj, LV_OBJ_FLAG_HIDDEN);
-            char rate[24], savings[24];
-            snprintf(rate, sizeof(rate), "%.2f", id(nearby_charging_best_rate));
-            snprintf(savings, sizeof(savings), "%.2f", saving);
-            for (auto *amount : {rate, savings})
-              for (auto *ch = amount; *ch; ++ch)
-                if (*ch == '.') *ch = "${nearby_charging_decimal}"[0];
-            set_text_fmt(id(nearby_charging_home), id(nearby_charging_best_free) == 1 ?
-                "${nearby_charging_saving_one}" : "${nearby_charging_saving}", id(nearby_charging_best_free),
-                id(nearby_charging_best_name).c_str(), rate, savings);
-            lv_obj_clear_flag(id(nearby_charging_home), LV_OBJ_FLAG_HIDDEN);
-          } else {
-            lv_obj_add_flag(id(nearby_charging_icon)->obj, LV_OBJ_FLAG_HIDDEN);
-            lv_obj_add_flag(id(nearby_charging_home), LV_OBJ_FLAG_HIDDEN);
+              ? prices.values[q] * kwh / 100.0f : NAN;
+          const energydeck::EvChargingPlan::Window *best_window = nullptr;
+          const auto &plan = id(ev_charging_plan);
+          for (size_t i = 0; now.is_valid() && i < plan.window_count; ++i) {
+            const auto &window = plan.windows[i];
+            if (window.from > now.timestamp && (!best_window || window.cost < best_window->cost))
+              best_window = &window;
           }
-          if (id(nearby_charging_fetched) != 0 && millis() - id(nearby_charging_fetched) >= 90000) {
+          float later = NAN;
+          if (best_window) {
+            // The EV plan sums market EUR/kWh over its 24 quarters.
+            const float average = best_window->cost / energydeck::EvChargingPlan::QUARTERS;
+            const float gross = (average + ${energy_tax_ex_vat_ct}f / 100.0f) *
+                (1 + ${vat_percent}f / 100.0f) + ${supplier_fee_incl_vat_ct}f / 100.0f;
+            later = gross * kwh;
+          }
+          const uint32_t fetched = id(nearby_charging_fetched);
+          const bool fresh = fetched != 0 && millis() - fetched < 90000;
+          const float external = fresh ? id(nearby_charging_best_cost) : NAN;
+          const float baseline = std::isfinite(later) ? std::min(home, later) : home;
+          const float saving = std::round((baseline - external) * 100) / 100.0f;
+          const bool charging = id(energy_state).car.valid(millis()) && id(energy_state).car.value > 0;
+          const bool cheaper = !charging && saving > 0;
+          const bool wait = !charging && best_window && std::round((home - later) * 100) > 0 &&
+              (!std::isfinite(external) || later <= external);
+          auto visible = [](lv_obj_t *widget, bool show) {
+            if (show) lv_obj_clear_flag(widget, LV_OBJ_FLAG_HIDDEN);
+            else lv_obj_add_flag(widget, LV_OBJ_FLAG_HIDDEN);
+          };
+          auto amount = [](char *output, size_t size, float value) {
+            if (!std::isfinite(value)) { snprintf(output, size, "--"); return; }
+            snprintf(output, size, "%.2f", value);
+            for (auto *ch = output; *ch; ++ch)
+              if (*ch == '.') *ch = "${nearby_charging_decimal}"[0];
+          };
+          set_style_bg_color(id(ev_vehicle_mini), lv_color_hex(kwh == 17 ? 0x34634D : 0x34463C));
+          set_style_bg_color(id(ev_vehicle_volvo), lv_color_hex(kwh == 18 ? 0x34634D : 0x34463C));
+          visible(id(nearby_charging_icon)->obj, cheaper);
+          visible(id(nearby_charging_home), cheaper || wait);
+          visible(id(ev_advice_detail), cheaper || wait);
+          visible(id(ev_status_label), !cheaper && !wait);
+          visible(id(ev_detail_label), !cheaper && !wait);
+          const bool can_force = id(energy_state).connected.valid(millis()) && id(energy_state).connected.value > 0;
+          visible(id(force_charge_button), can_force &&
+              (lv_obj_has_flag(id(force_charge_button), LV_OBJ_FLAG_CLICKABLE) || id(charge_pending)));
+          if (cheaper) {
+            char savings[16];
+            amount(savings, sizeof(savings), saving);
+            set_text_fmt(id(nearby_charging_home), "${nearby_charging_card_saving}", savings);
+            set_text_fmt(id(ev_advice_detail), id(nearby_charging_best_free) == 1 ?
+                "${nearby_charging_card_detail_one}" : "${nearby_charging_card_detail}", kwh, id(nearby_charging_best_free));
+          } else if (wait) {
+            const auto start = ESPTime::from_epoch_local(best_window->from);
+            set_text_fmt(id(nearby_charging_home), "${nearby_charging_card_wait}", start.hour, start.minute);
+            char future[16];
+            amount(future, sizeof(future), later);
+            set_text_fmt(id(ev_advice_detail), "%d kWh | EUR %s", kwh, future);
+          }
+          if (fetched && !fresh) {
             id(nearby_charging_fetched) = 0;
             id(render_nearby_charging_rows).execute();
           }
           if (id(detail_page_open) != 1 || lv_obj_has_flag(id(nearby_charging_panel), LV_OBJ_FLAG_HIDDEN)) return;
-          float best_window = INFINITY;
-          const auto &plan = id(ev_charging_plan);
-          for (size_t i = 0; now.is_valid() && i < plan.window_count; ++i) {
-            const auto &window = plan.windows[i];
-            if (window.from > now.timestamp) best_window = std::min(best_window, window.cost);
-          }
-          char current[24] = "--", later[24] = "--";
-          if (std::isfinite(home)) snprintf(current, sizeof(current), "EUR %.2f", home);
-          if (std::isfinite(best_window)) {
-            // The existing EV plan stores market EUR/kWh summed over its 24 quarters.
-            const float average = best_window / energydeck::EvChargingPlan::QUARTERS;
-            const float gross = (average + ${energy_tax_ex_vat_ct}f / 100.0f) *
-                (1 + ${vat_percent}f / 100.0f) + ${supplier_fee_incl_vat_ct}f / 100.0f;
-            snprintf(later, sizeof(later), "EUR %.2f", gross * sample_kwh);
-          }
-          set_text_fmt(id(nearby_charging_home_costs), "%s %s\n%s %s",
-              "${nearby_charging_home_now}", current, "${nearby_charging_home_later}", later);
+          char current[16], future[16], street[16];
+          amount(current, sizeof(current), home);
+          amount(future, sizeof(future), later);
+          amount(street, sizeof(street), external);
+          set_text_fmt(id(nearby_charging_home_costs), "%s | %d kWh   %s EUR %s\n%s EUR %s   %s EUR %s",
+              kwh == 18 ? "Volvo" : "Mini", kwh, "${nearby_charging_street}", street,
+              "${nearby_charging_home_now}", current, "${nearby_charging_home_later}", future);
 
   - id: clear_nearby_charging
     parameters:
@@ -106,6 +151,7 @@ script:
     then:
       - lambda: |-
           using esphome::ui_performance::set_text;
+          id(nearby_charging_fetched) = 0;
           id(nearby_charging_best_cost) = NAN;
           id(nearby_charging_page) = 0;
           set_text(id(nearby_charging_status), message.c_str());
@@ -129,10 +175,13 @@ script:
   - id: refresh_nearby_charging
     mode: single
     then:
-      - script.execute:
-          id: clear_nearby_charging
-          message: "${nearby_charging_loading}"
-      - lambda: id(nearby_charging_fetched) = 0;
+      - if:
+          condition:
+            lambda: return id(nearby_charging_fetched) == 0;
+          then:
+            - script.execute:
+                id: clear_nearby_charging
+                message: "${nearby_charging_loading}"
       - background_http.get:
           url: !lambda return id(nearby_ndw).locations_url();
           max_response_buffer_size: 131072
@@ -164,15 +213,16 @@ script:
           const int page = std::clamp(id(nearby_charging_page), 0, pages - 1);
           id(nearby_charging_page) = page;
           id(nearby_charging_best_cost) = NAN;
+          const int kwh = id(ev_vehicle_is_volvo) ? 18 : 17;
+          // The driver's session fee replaces the operator's reported flat fee.
+          auto session_cost = [kwh](float rate) { return std::round(rate * kwh * 100 + 75) / 100; };
           for (const auto &station : stations) {
             const auto offer = id(nearby_ndw).offer(station, now.timestamp);
             if (!fresh || offer.free <= 0 || !std::isfinite(offer.rate)) continue;
-            const float cost = std::round(offer.rate * 2000) / 100;
+            const float cost = session_cost(offer.rate);
             if (std::isfinite(id(nearby_charging_best_cost)) && cost >= id(nearby_charging_best_cost)) continue;
             id(nearby_charging_best_cost) = cost;
-            id(nearby_charging_best_name) = station.name;
             id(nearby_charging_best_free) = offer.free;
-            id(nearby_charging_best_rate) = offer.rate;
           }
           set_text_fmt(id(nearby_charging_status), stations.empty() ? "${nearby_charging_empty}" : "${nearby_charging_radius}", ${charging_radius});
           set_text_fmt(id(nearby_charging_page_label), "%d / %d", page + 1, pages);
@@ -198,7 +248,7 @@ script:
                 station.status == Status::OCCUPIED ? "${nearby_charging_occupied}" : "${nearby_charging_unknown}";
             set_text_fmt(names[i], "%ld m | %s", std::lround(station.distance), station.name.c_str());
             if (std::isfinite(offer.rate))
-              set_text_fmt(costs[i], "%s | EUR %.2f/kWh | %s", state, offer.rate,
+              set_text_fmt(costs[i], "%s | EUR %.2f | EUR %.2f/kWh | %s", state, session_cost(offer.rate), offer.rate,
                   offer.regular ? "${nearby_charging_regular}" : "${nearby_charging_adhoc}");
             else
               set_text_fmt(costs[i], "%s | %s", state, "${nearby_charging_unknown_price}");

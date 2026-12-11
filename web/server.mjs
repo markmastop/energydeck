@@ -14,6 +14,7 @@ const sessionLife = 7 * 24 * 3600 * 1000;
 const staticFiles = new Map([
   ['/', ['index.html', 'text/html; charset=utf-8']],
   ['/cat-feeding.js', ['cat-feeding.js', 'text/javascript; charset=utf-8']],
+  ['/charging-profiles.js', ['charging-profiles.js', 'text/javascript; charset=utf-8']],
   ['/app.js', ['app.js', 'text/javascript; charset=utf-8']],
   ['/styles.css', ['styles.css', 'text/css; charset=utf-8']],
   ['/translations.json', ['translations.json', 'application/json; charset=utf-8']],
@@ -133,7 +134,7 @@ export function createApp(config, { service = createDataService(config), extras 
         const token = req.headers.authorization || '';
         if (!displaySecret || !/^Bearer [a-f0-9]{64}$/i.test(token) ||
             !timingSafeEqual(displaySecret, digest(token.slice(7)))) return reply(res, 401, { error: 'unauthorized' });
-        const { stations, ...summary } = await nearbyCharging();
+        const { stations, profiles, ...summary } = await nearbyCharging();
         const pages = Math.max(1, Math.ceil(stations.length / 5));
         const requested = Number(url.searchParams.get('page'));
         const page = Number.isSafeInteger(requested) ? Math.max(0, Math.min(requested, pages - 1)) : 0;

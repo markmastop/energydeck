@@ -132,13 +132,15 @@ class NearbyCharging::TariffReader {
         for (const auto part : components) {
           const float price = part["price"] | NAN;
           if (!std::isfinite(price) || price < 0) return true;
-          if (strcmp(part["type"] | "", "ENERGY")) {
+          const char *component = part["type"] | "";
+          if (!strcmp(component, "FLAT")) continue;  // The driver uses a fixed session fee.
+          if (strcmp(component, "ENERGY")) {
             if (price != 0) return true;  // Only fixed per-kWh tariffs are comparable on the ESP.
             continue;
           }
           const float vat = part["vat"] | NAN;
           const int step = part["step_size"] | 0;
-          if (!std::isfinite(vat) || vat < 0 || step <= 0 || 20000 % step != 0 || std::isfinite(rate)) return true;
+          if (!std::isfinite(vat) || vat < 0 || step <= 0 || 1000 % step != 0 || std::isfinite(rate)) return true;
           rate = price * (1 + vat / 100);
         }
         const auto *start = restrictions["start_date"].as<const char *>();
@@ -167,7 +169,7 @@ class NearbyCharging::TariffReader {
 void NearbyCharging::setup() {
   // A different search centre or radius starts with its own tariff set.
   char location[64];
-  snprintf(location, sizeof(location), "ndw-v1:%.6f:%.6f:%d", lat_, lon_, radius_);
+  snprintf(location, sizeof(location), "ndw-v2:%.6f:%.6f:%d", lat_, lon_, radius_);
   preference_ = global_preferences->make_preference<Cache>(fnv1_hash(location), true);
   preference_.load(&cache_);
 }

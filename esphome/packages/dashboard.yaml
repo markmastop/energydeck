@@ -2,13 +2,21 @@
 # keeping the simulator and physical display layout identical.
 substitutions:
   compact_home: 0
-  # Keep the dashboard cards six pixels apart. The price tabs are attached to their plot.
-  home_card_gap: 6
-  price_tabs_y: ${168 + 44 * compact_home}
+  # Share the card gutter on both axes. With an odd number of available
+  # pixels, the right half gets the extra pixel to align both outer edges.
+  home_card_gap: 5
+  home_header_height: 148
+  home_cat_y: ${home_header_height + home_card_gap}
+  home_cat_height: 55
+  home_left_width: ${(452 - home_card_gap) // 2}
+  home_right_width: ${452 - home_card_gap - home_left_width}
+  home_right_x: ${14 + home_left_width + home_card_gap}
+  price_tabs_height: 32
+  price_tabs_y: ${home_cat_y + home_cat_height + home_card_gap if compact_home else 168}
+  price_overview_y: ${price_tabs_y + price_tabs_height + home_card_gap}
   price_overview_height: ${262 - 26 * compact_home}
-  home_controls_y: ${price_tabs_y + 32 + price_overview_height + home_card_gap}
+  home_controls_y: ${price_overview_y + price_overview_height + home_card_gap}
   home_controls_height: 100
-  home_control_width: ${(452 - home_card_gap) // 2}
   home_detail_y: ${home_controls_y + home_controls_height + home_card_gap}
   home_detail_tab_height: 40
   home_detail_height: ${3 * home_detail_tab_height + 2 * home_card_gap}
@@ -54,24 +62,12 @@ interval:
           }
           lv_obj_set_style_clip_corner(id(music_cover_frame), true, 0);
           lv_obj_set_style_clip_corner(id(small_music_cover_frame), true, 0);
-          // Clip the lower rounded corners of each tab: retain rounded tops
-          // while the bottom edge joins the chart without a gap.
           for (auto *tab : {id(today_prices_button), id(tomorrow_prices_button)}) {
-            auto *clip = lv_obj_create(lv_obj_get_parent(tab));
-            lv_obj_remove_style_all(clip);
-            // Layout may not have run on a cold boot; computed tab coordinates
-            // can still be zero. Use the fixed design positions instead.
-            lv_obj_set_pos(clip, tab == id(today_prices_button) ? 14 : 240, ${price_tabs_y});
-            lv_obj_set_size(clip, 226, 32);
-            lv_obj_clear_flag(clip, LV_OBJ_FLAG_SCROLLABLE);
-            lv_obj_set_parent(tab, clip);
-            lv_obj_set_pos(tab, 0, 0);
-            lv_obj_set_height(tab, 40);
-            lv_obj_align(lv_obj_get_child(tab, 0), LV_ALIGN_CENTER, 0, -5);
-            lv_obj_set_width(lv_obj_get_child(tab, 0), 180);
-            lv_label_set_long_mode(lv_obj_get_child(tab, 0), LV_LABEL_LONG_DOT);
-            lv_obj_set_style_text_align(lv_obj_get_child(tab, 0), LV_TEXT_ALIGN_CENTER, 0);
-            lv_obj_align(lv_obj_get_child(tab, 0), LV_ALIGN_CENTER, -10, -5);
+            auto *label = lv_obj_get_child(tab, 0);
+            lv_obj_set_width(label, 180);
+            lv_label_set_long_mode(label, LV_LABEL_LONG_DOT);
+            lv_obj_set_style_text_align(label, LV_TEXT_ALIGN_CENTER, 0);
+            lv_obj_align(label, LV_ALIGN_CENTER, -10, -1);
           }
           lv_obj_set_parent(id(price_source_warning), id(today_prices_button));
           lv_obj_set_parent(id(tomorrow_source_warning), id(tomorrow_prices_button));
@@ -99,7 +95,7 @@ lvgl:
             x: 0
             y: 0
             width: 480
-            height: 148
+            height: ${home_header_height}
             pad_all: 0
             border_width: 0
             bg_opa: TRANSP
@@ -329,8 +325,8 @@ lvgl:
             id: today_prices_button
             x: 14
             y: ${price_tabs_y}
-            width: 226
-            height: 32
+            width: ${home_left_width}
+            height: ${price_tabs_height}
             radius: 8
             border_width: 1
             border_color: 0x343A37
@@ -350,10 +346,10 @@ lvgl:
                   text_font: montserrat_14
         - button:
             id: tomorrow_prices_button
-            x: 240
+            x: ${home_right_x}
             y: ${price_tabs_y}
-            width: 226
-            height: 32
+            width: ${home_right_width}
+            height: ${price_tabs_height}
             radius: 8
             border_width: 1
             border_color: 0x343A37
@@ -384,7 +380,7 @@ lvgl:
             on_click:
               - script.execute: open_battery_page
             x: 14
-            y: ${price_tabs_y + 32}
+            y: ${price_overview_y}
             width: 452
             height: ${price_overview_height}
             radius: 8
@@ -1588,7 +1584,7 @@ lvgl:
               - script.execute: open_battery_page
             x: 14
             y: ${home_controls_y}
-            width: ${home_control_width}
+            width: ${home_left_width}
             height: ${home_controls_height}
             radius: 8
             bg_color: 0x0F1712
@@ -1662,9 +1658,9 @@ lvgl:
                 long_mode: DOT
         - obj:
             id: ev_card
-            x: ${14 + home_control_width + home_card_gap}
+            x: ${home_right_x}
             y: ${home_controls_y}
-            width: ${home_control_width}
+            width: ${home_right_width}
             height: ${home_controls_height}
             radius: 8
             bg_color: 0x0F1712
@@ -1705,7 +1701,7 @@ lvgl:
             - button:
                 <<: *ev_vehicle_button
                 id: ev_vehicle_volvo
-                x: 148
+                x: ${92 + 50 + home_card_gap}
                 width: 58
                 widgets:
                   - label:

@@ -165,7 +165,7 @@ Charging requires explicit confirmation, rechecks readiness and reserves a three
 
 ### ESP display parity
 
-The ESP display is the reference for household features, values and interaction semantics. The web app uses the same Montserrat Medium font source as LVGL (bundled locally under `web/public/fonts`, with its SIL Open Font License), dark palette and semantic colors. Its responsive layout adapts the fixed 480×800 display to phones and larger screens. The overview uses one gap between cards at each viewport width, including the side-by-side home battery and Auto cards. Browser login, HTTPS and touch navigation are web-specific.
+The ESP display is the reference for household features, values and interaction semantics. The web app uses the same Montserrat Medium font source as LVGL (bundled locally under `web/public/fonts`, with its SIL Open Font License), dark palette and semantic colors. Its responsive layout adapts the fixed 480×800 display to phones and larger screens. The overview uses a 5 px gap between cards, including the side-by-side home battery and Auto cards. Browser login, HTTPS and touch navigation are web-specific.
 
 | Display behavior | Web implementation |
 | --- | --- |

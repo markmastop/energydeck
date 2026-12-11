@@ -264,7 +264,7 @@ dialog p { font-size: 14px; line-height: 1.6; color: var(--muted); }
 .topbar .header-actions { grid-column:3; }
 .topbar .status { white-space:nowrap; }
 .energy-overview .chart-panel, .energy-actions > .panel { grid-column:auto; grid-row:auto; }
-#dashboard { --overview-gap:14px; }
+#dashboard { --overview-gap:5px; }
 #dashboard > .notice { margin-bottom:var(--overview-gap); }
 #page-overview { gap:var(--overview-gap); align-items:start; }
 #page-overview .panel { padding:18px; }
@@ -310,7 +310,6 @@ dialog p { font-size: 14px; line-height: 1.6; color: var(--muted); }
   .topbar .page-heading .status { max-width:none; }
 }
 @media (max-width:600px) {
-  #dashboard { --overview-gap:12px; }
   #page-overview .panel { padding:15px; }
   #page-overview #price-chart { height:280px; }
   #page-overview .stat { grid-template-columns:1fr; gap:5px; padding:12px 9px; }

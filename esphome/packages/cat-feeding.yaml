@@ -241,9 +241,9 @@ lvgl:
         - obj:
             id: cat_feeding_card
             x: 14
-            y: 151
+            y: ${home_cat_y}
             width: 452
-            height: 55
+            height: ${home_cat_height}
             radius: 8
             border_width: 1
             border_color: 0x343A37

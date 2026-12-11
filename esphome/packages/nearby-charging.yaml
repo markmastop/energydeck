@@ -7,19 +7,12 @@ nearby_charging:
   fallback_vat: ${vat_percent}
 
 globals:
-  - id: ev_vehicle_is_volvo
-    type: bool
-    restore_value: true
-    initial_value: 'false'
   - id: nearby_charging_page
     type: int
     initial_value: '0'
-  - id: nearby_charging_best_cost
-    type: float
-    initial_value: 'NAN'
-  - id: nearby_charging_best_free
-    type: int
-    initial_value: '0'
+  - id: nearby_charging_best_costs
+    type: std::array<float, 2>
+    initial_value: '{NAN, NAN}'
   - id: nearby_charging_fetched
     type: uint32_t
     initial_value: '0'
@@ -34,7 +27,8 @@ interval:
     then:
       - if:
           condition:
-            lambda: return id(detail_page_open) == 0 && !id(music_page_open) && !id(charger_is_charging);
+            lambda: return !id(charger_is_charging) && ((!id(detail_page_open) && !id(music_page_open)) ||
+                (id(detail_page_open) == 1 && !lv_obj_has_flag(id(nearby_charging_panel), LV_OBJ_FLAG_HIDDEN)));
           then:
             - script.execute: refresh_nearby_charging
   - interval: 1s
@@ -42,16 +36,6 @@ interval:
       - script.execute: render_nearby_charging_costs
 
 script:
-  - id: select_ev_vehicle
-    parameters:
-      volvo: bool
-    then:
-      - lambda: |-
-          id(ev_vehicle_is_volvo) = volvo;
-          if (!id(refresh_nearby_charging).is_running())
-            id(render_nearby_charging_rows).execute();
-      - script.execute: render_nearby_charging_costs
-
   - id: show_nearby_charging
     then:
       - lambda: lv_obj_clear_flag(id(nearby_charging_panel), LV_OBJ_FLAG_HIDDEN);
@@ -72,10 +56,8 @@ script:
           const auto now = id(energydeck_time).now();
           const auto &prices = id(battery_detail_prices);
           const int q = prices.quarter(now.timestamp);
-          // Mini uses the measured 57–100% session; Volvo uses an 18 kWh session.
-          const int kwh = id(ev_vehicle_is_volvo) ? 18 : 17;
-          const float home = now.is_valid() && prices.start <= now.timestamp && q >= 0 && q < prices.count
-              ? prices.values[q] * kwh / 100.0f : NAN;
+          const float home_rate = now.is_valid() && prices.start <= now.timestamp && q >= 0 && q < prices.count
+              ? prices.values[q] / 100.0f : NAN;
           const energydeck::EvChargingPlan::Window *best_window = nullptr;
           const auto &plan = id(ev_charging_plan);
           for (size_t i = 0; now.is_valid() && i < plan.window_count; ++i) {
@@ -83,68 +65,75 @@ script:
             if (window.from > now.timestamp && (!best_window || window.cost < best_window->cost))
               best_window = &window;
           }
-          float later = NAN;
+          float later_rate = NAN;
           if (best_window) {
             // The EV plan sums market EUR/kWh over its 24 quarters.
             const float average = best_window->cost / energydeck::EvChargingPlan::QUARTERS;
-            const float gross = (average + ${energy_tax_ex_vat_ct}f / 100.0f) *
+            later_rate = (average + ${energy_tax_ex_vat_ct}f / 100.0f) *
                 (1 + ${vat_percent}f / 100.0f) + ${supplier_fee_incl_vat_ct}f / 100.0f;
-            later = gross * kwh;
           }
           const uint32_t fetched = id(nearby_charging_fetched);
           const bool fresh = fetched != 0 && millis() - fetched < 90000;
-          const float external = fresh ? id(nearby_charging_best_cost) : NAN;
-          const float baseline = std::isfinite(later) ? std::min(home, later) : home;
-          const float saving = std::round((baseline - external) * 100) / 100.0f;
-          const bool charging = id(energy_state).car.valid(millis()) && id(energy_state).car.value > 0;
-          const bool cheaper = !charging && saving > 0;
-          const bool wait = !charging && best_window && std::round((home - later) * 100) > 0 &&
-              (!std::isfinite(external) || later <= external);
           auto visible = [](lv_obj_t *widget, bool show) {
             if (show) lv_obj_clear_flag(widget, LV_OBJ_FLAG_HIDDEN);
             else lv_obj_add_flag(widget, LV_OBJ_FLAG_HIDDEN);
           };
-          auto amount = [](char *output, size_t size, float value) {
+          const bool can_force = id(energy_state).connected.valid(millis()) && id(energy_state).connected.value > 0 &&
+              std::string("${homey_charge_flow_id}") != "none" && std::string("${homey_charge_flow_id}") != "";
+          visible(id(force_charge_button), can_force &&
+              (lv_obj_has_flag(id(force_charge_button), LV_OBJ_FLAG_CLICKABLE) || id(charge_pending)));
+          auto amount = [](char *output, size_t size, float value, const char *format = "%.2f") {
             if (!std::isfinite(value)) { snprintf(output, size, "--"); return; }
-            snprintf(output, size, "%.2f", value);
+            snprintf(output, size, format, value);
             for (auto *ch = output; *ch; ++ch)
               if (*ch == '.') *ch = "${nearby_charging_decimal}"[0];
           };
-          set_style_bg_color(id(ev_vehicle_mini), lv_color_hex(kwh == 17 ? 0x34634D : 0x34463C));
-          set_style_bg_color(id(ev_vehicle_volvo), lv_color_hex(kwh == 18 ? 0x34634D : 0x34463C));
-          visible(id(nearby_charging_icon)->obj, cheaper);
-          visible(id(nearby_charging_home), cheaper || wait);
-          visible(id(ev_advice_detail), cheaper || wait);
-          visible(id(ev_status_label), !cheaper && !wait);
-          visible(id(ev_detail_label), !cheaper && !wait);
-          const bool can_force = id(energy_state).connected.valid(millis()) && id(energy_state).connected.value > 0;
-          visible(id(force_charge_button), can_force &&
-              (lv_obj_has_flag(id(force_charge_button), LV_OBJ_FLAG_CLICKABLE) || id(charge_pending)));
-          if (cheaper) {
-            char savings[16];
-            amount(savings, sizeof(savings), saving);
-            set_text_fmt(id(nearby_charging_home), "${nearby_charging_card_saving}", savings);
-            set_text_fmt(id(ev_advice_detail), id(nearby_charging_best_free) == 1 ?
-                "${nearby_charging_card_detail_one}" : "${nearby_charging_card_detail}", kwh, id(nearby_charging_best_free));
-          } else if (wait) {
-            const auto start = ESPTime::from_epoch_local(best_window->from);
-            set_text_fmt(id(nearby_charging_home), "${nearby_charging_card_wait}", start.hour, start.minute);
-            char future[16];
+          constexpr float kwh[] = {static_cast<float>(${ev_mini_capacity_kwh}), static_cast<float>(${ev_volvo_capacity_kwh})};
+          static_assert(kwh[0] > 0 && kwh[1] > 0 && kwh[0] <= 1000 && kwh[1] <= 1000,
+                        "EV capacities must be greater than zero and at most 1000 kWh");
+          lv_obj_t *labels[] = {id(ev_mini_advice), id(ev_volvo_advice)};
+          const char *cars[] = {"Mini", "Volvo"};
+          char rows[2][118]{};
+          bool public_cheaper = false;
+          for (size_t i = 0; i < 2; ++i) {
+            const float home = home_rate * kwh[i], later = later_rate * kwh[i];
+            const float external = fresh ? id(nearby_charging_best_costs)[i] : NAN;
+            const float baseline = std::isfinite(later) ? std::min(home, later) : home;
+            const float saving = std::round((baseline - external) * 100) / 100;
+            const bool cheaper = saving > 0;
+            public_cheaper |= cheaper;
+            set_style_text_color(labels[i], lv_color_hex(cheaper ? 0x62D98A : 0xEEF6F0), LV_PART_MAIN);
+            char total[16], current[16], future[16], capacity[16], delta[16];
+            amount(total, sizeof(total), external);
+            amount(current, sizeof(current), home);
             amount(future, sizeof(future), later);
-            set_text_fmt(id(ev_advice_detail), "%d kWh | EUR %s", kwh, future);
+            amount(capacity, sizeof(capacity), kwh[i], "%.4g");
+            amount(delta, sizeof(delta), saving);
+            if (cheaper) {
+              set_text_fmt(labels[i], "${nearby_charging_short_saving}", cars[i], delta);
+            } else if (!std::isfinite(external)) {
+              const char *status = id(nearby_ndw).tariff_loading() ? "${nearby_charging_loading_prices}" :
+                  "${nearby_charging_no_quote}";
+              set_text_fmt(labels[i], "%s | %s", cars[i], status);
+            } else if (!std::isfinite(home)) {
+              set_text_fmt(labels[i], "${nearby_charging_short_public}", cars[i], total);
+            } else if (later < home) {
+              const auto start = ESPTime::from_epoch_local(best_window->from);
+              set_text_fmt(labels[i], "${nearby_charging_short_wait}", cars[i], start.hour, start.minute);
+            } else {
+              set_text_fmt(labels[i], "${nearby_charging_short_home}", cars[i], current);
+            }
+            snprintf(rows[i], sizeof(rows[i]), "%s %s kWh | %s %s | %s %s | %s %s",
+                     cars[i], capacity, "${nearby_charging_home_now}", current,
+                     "${nearby_charging_home_later}", future, "${nearby_charging_street}", total);
           }
+          visible(id(nearby_charging_icon)->obj, public_cheaper);
           if (fetched && !fresh) {
             id(nearby_charging_fetched) = 0;
             id(render_nearby_charging_rows).execute();
           }
-          if (id(detail_page_open) != 1 || lv_obj_has_flag(id(nearby_charging_panel), LV_OBJ_FLAG_HIDDEN)) return;
-          char current[16], future[16], street[16];
-          amount(current, sizeof(current), home);
-          amount(future, sizeof(future), later);
-          amount(street, sizeof(street), external);
-          set_text_fmt(id(nearby_charging_home_costs), "%s | %d kWh   %s EUR %s\n%s EUR %s   %s EUR %s",
-              kwh == 18 ? "Volvo" : "Mini", kwh, "${nearby_charging_street}", street,
-              "${nearby_charging_home_now}", current, "${nearby_charging_home_later}", future);
+          if (id(detail_page_open) == 1 && !lv_obj_has_flag(id(nearby_charging_panel), LV_OBJ_FLAG_HIDDEN))
+            set_text_fmt(id(nearby_charging_home_costs), "%s\n%s", rows[0], rows[1]);
 
   - id: clear_nearby_charging
     parameters:
@@ -153,7 +142,7 @@ script:
       - lambda: |-
           using esphome::ui_performance::set_text;
           id(nearby_charging_fetched) = 0;
-          id(nearby_charging_best_cost) = NAN;
+          id(nearby_charging_best_costs).fill(NAN);
           id(nearby_charging_page) = 0;
           set_text(id(nearby_charging_status), message.c_str());
           set_text(id(nearby_charging_page_label), "");
@@ -168,7 +157,7 @@ script:
     then:
       - lambda: |-
           const auto now = id(energydeck_time).now();
-          if (!now.is_valid()) return;
+          if (!now.is_valid() || id(charger_is_charging)) return;
           const bool was_loading = id(nearby_ndw).tariff_loading();
           id(nearby_ndw).refresh_tariffs(now.timestamp, []() {
               if (id(nearby_charging_fetched)) id(render_nearby_charging_rows).execute();
@@ -190,6 +179,7 @@ script:
           url: !lambda return id(nearby_ndw).locations_url();
           max_response_buffer_size: 131072
           on_error:
+            - lambda: id(nearby_ndw).report_locations("http");
             - script.execute:
                 id: clear_nearby_charging
                 message: "${nearby_charging_unavailable}"
@@ -198,9 +188,14 @@ script:
                 const auto now = id(energydeck_time).now();
                 if (response->status_code != 200 || !now.is_valid() ||
                     !id(nearby_ndw).load_locations(body, now.timestamp)) {
+                  id(nearby_ndw).report_locations(response->status_code != 200 ? "http" :
+                                                  !now.is_valid() ? "clock" : "json");
                   id(clear_nearby_charging).execute("${nearby_charging_unavailable}");
                   return;
                 }
+                char diagnostic[24];
+                snprintf(diagnostic, sizeof(diagnostic), "found:%u", static_cast<unsigned>(id(nearby_ndw).stations().size()));
+                id(nearby_ndw).report_locations(diagnostic);
                 id(nearby_charging_fetched) = millis();
                 id(render_nearby_charging_rows).execute();
                 id(refresh_nearby_tariffs).execute();
@@ -216,19 +211,27 @@ script:
           const int pages = std::max(1, int((stations.size() + 4) / 5));
           const int page = std::clamp(id(nearby_charging_page), 0, pages - 1);
           id(nearby_charging_page) = page;
-          id(nearby_charging_best_cost) = NAN;
-          const int kwh = id(ev_vehicle_is_volvo) ? 18 : 17;
-          // The driver's session fee replaces the operator's reported flat fee.
-          auto session_cost = [kwh](float rate) { return std::round(rate * kwh * 100 + 75) / 100; };
+          id(nearby_charging_best_costs).fill(NAN);
+          constexpr float kwh[] = {static_cast<float>(${ev_mini_capacity_kwh}), static_cast<float>(${ev_volvo_capacity_kwh})};
+          constexpr float fee = static_cast<float>(${public_start_fee_eur});
+          static_assert(fee >= 0, "The public charging start fee must not be negative");
+          const auto session_cost = [fee](const auto &offer) { return std::round((offer.energy_cost + fee) * 100) / 100; };
+          bool priced = false;
           for (const auto &station : stations) {
-            const auto offer = id(nearby_ndw).offer(station, now.timestamp, true);
-            if (!fresh || offer.free <= 0 || !std::isfinite(offer.rate)) continue;
-            const float cost = session_cost(offer.rate);
-            if (std::isfinite(id(nearby_charging_best_cost)) && cost >= id(nearby_charging_best_cost)) continue;
-            id(nearby_charging_best_cost) = cost;
-            id(nearby_charging_best_free) = offer.free;
+            priced |= std::isfinite(id(nearby_ndw).offer(station, now.timestamp, kwh[0]).rate);
+            for (size_t i = 0; fresh && i < 2; ++i) {
+              const auto offer = id(nearby_ndw).offer(station, now.timestamp, kwh[i], true);
+              if (offer.free <= 0 || !std::isfinite(offer.rate)) continue;
+              const float cost = session_cost(offer);
+              auto &best = id(nearby_charging_best_costs)[i];
+              if (!std::isfinite(best) || cost < best) best = cost;
+            }
           }
-          set_text_fmt(id(nearby_charging_status), stations.empty() ? "${nearby_charging_empty}" : "${nearby_charging_radius}", ${charging_radius});
+          const char *status = stations.empty() ? "${nearby_charging_empty}" :
+              priced ? "${nearby_charging_radius}" :
+              id(nearby_ndw).tariff_loading() ? "${nearby_charging_loading_prices}" :
+              id(nearby_ndw).tariff_failed() ? "${nearby_charging_download_failed}" : "${nearby_charging_no_match}";
+          set_text_fmt(id(nearby_charging_status), status, ${charging_radius});
           set_text_fmt(id(nearby_charging_page_label), "%d / %d", page + 1, pages);
           if (page > 0) lv_obj_clear_state(id(nearby_charging_previous), LV_STATE_DISABLED);
           else lv_obj_add_state(id(nearby_charging_previous), LV_STATE_DISABLED);
@@ -246,15 +249,16 @@ script:
               continue;
             }
             const auto &station = stations[index];
-            const auto offer = id(nearby_ndw).offer(station, now.timestamp);
+            const auto mini = id(nearby_ndw).offer(station, now.timestamp, kwh[0]);
+            const auto volvo = id(nearby_ndw).offer(station, now.timestamp, kwh[1]);
             const char *state = !fresh ? "${nearby_charging_unknown}" :
                 station.status == Status::FREE ? "${nearby_charging_available}" :
                 station.status == Status::OCCUPIED ? "${nearby_charging_occupied}" : "${nearby_charging_unknown}";
             set_text_fmt(names[i], "%ld m | %s", std::lround(station.distance), station.name.c_str());
-            if (std::isfinite(offer.rate))
-              set_text_fmt(costs[i], "%s | EUR %.2f | EUR %.2f/kWh | %s", state, session_cost(offer.rate), offer.rate,
-                  !offer.confirmed ? "${nearby_charging_unconfirmed}" :
-                  offer.regular ? "${nearby_charging_regular}" : "${nearby_charging_adhoc}");
+            if (std::isfinite(mini.rate) && std::isfinite(volvo.rate))
+              set_text_fmt(costs[i], "%s | Mini EUR %.2f | Volvo EUR %.2f | %s", state, session_cost(mini), session_cost(volvo),
+                  !mini.confirmed || !volvo.confirmed ? "${nearby_charging_unconfirmed}" :
+                  mini.regular && volvo.regular ? "${nearby_charging_regular}" : "${nearby_charging_adhoc}");
             else
               set_text_fmt(costs[i], "%s | %s", state, id(nearby_ndw).tariff_loading() ?
                   "${nearby_charging_loading_prices}" : "${nearby_charging_unknown_price}");

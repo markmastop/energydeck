@@ -462,7 +462,9 @@ export function initializeDetails({ api, t, format, time, svgNode, onUnauthorize
     if (chargeUntil && chargeUntil <= Date.now()) { chargeUntil = 0; chargeMessage = t('chargeTimedOut'); }
     if (charger.fault || charger.connected === false) chargeUntil = 0;
     const pending = chargeUntil > Date.now();
-    $('charge-button').disabled = chargeBusy || pending || !charger.canStart || charger.connected !== true || typeof charger.charging !== 'boolean' || charger.fault !== false;
+    const available = charger.canStart && charger.connected === true && typeof charger.charging === 'boolean' && charger.fault === false;
+    $('charge-button').hidden = !available && !pending;
+    $('charge-button').disabled = chargeBusy || pending || !available;
     $('charge-button').classList.toggle('charge-stop', charger.charging === true);
     text('charge-button', t(charger.charging ? 'stopCharge' : 'startCharge'));
     text('charge-message', pending ? t('chargePending') : !charger.canStart ? t('chargeUnconfigured') : chargeMessage);

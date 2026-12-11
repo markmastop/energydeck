@@ -7,7 +7,7 @@ import { createLiveUpdates } from './live.js';
 import { batteryPlanView, batteryStrategyView, batterySocView, batteryActionColor, planClock } from './battery-plan.js';
 import { batterySunshine } from './sunshine.js';
 import { renderForwardBattery } from './battery-forward.js';
-import { chargingProfiles } from './charging-profiles.js';
+import { chargingProfiles, publicStartFee } from './charging-profiles.js';
 
 const $ = id => document.getElementById(id);
 const translations = await fetch('/translations.json').then(response => response.json());
@@ -18,10 +18,6 @@ let data = null, selected = 'today', busy = false, loginBusy = false, authGenera
 let liveRevision = 0, weatherSunshine = null;
 let evActivity = new EvChargingActivity();
 let nearbyCharging = null, nearbyReceivedAt = 0, nearbyPending = false, nearbyRequestedAt = 0;
-let vehicle = 'mini';
-try {
-  if (localStorage.getItem('energydeck-charging-vehicle') === 'volvo') vehicle = 'volvo';
-} catch { /* The choice still works for the current page. */ }
 async function loadNearbyCharging() {
   if (document.hidden || nearbyPending) return;
   nearbyPending = true;
@@ -216,56 +212,71 @@ function render() {
   const nextDate=new Date(`${localDate(now)}T12:00:00Z`);nextDate.setUTCDate(nextDate.getUTCDate()+1);
   const nextPrices=data.prices.tomorrow?.date===nextDate.toISOString().slice(0,10)?data.prices.tomorrow:null;
   const evPlan = evChargingPlan([today, nextPrices]);
-  renderNearbyCharging(today?.values[quarter], evPlan, now, chargeState);
+  renderNearbyCharging(today?.values[quarter], evPlan, now);
   drawChart(today, quarter);
   details.dashboard(data);
 }
-function renderNearbyCharging(currentPrice, plan, now, chargeState) {
+function renderNearbyCharging(currentPrice, plan, now) {
   const euro = value => `€ ${format(value, 2)}`;
+  const amount = value => Number.isFinite(value) ? euro(value) : '—';
   const status = nearbyCharging?.status ?? (nearbyPending ? 'loading' : 'idle');
-  const kwh = chargingProfiles[vehicle].kwh;
-  const quotes = nearbyCharging?.profiles?.[vehicle];
-  const home = Number.isFinite(currentPrice) ? currentPrice * kwh / 100 : NaN;
+  const fresh = Date.now() - nearbyReceivedAt < 90000;
   const future = plan.windows.filter(window => window.from > now.getTime() / 1000)
     .reduce((best, window) => !best || window.cost < best.cost ? window : best, null);
-  const later = future ? future.cost / 24 * kwh / 100 : NaN;
-  const best = Date.now() - nearbyReceivedAt < 90000 ? quotes?.best : null;
-  const baseline = Number.isFinite(later) ? Math.min(home, later) : home;
-  const saving = best ? Math.round((baseline - best.cost) * 100) / 100 : NaN;
-  const cheaper = chargeState !== 'charging' && saving > 0;
-  const wait = chargeState !== 'charging' && Math.round((home - later) * 100) > 0 && (!best || later <= best.cost);
-  $('nearby-charging-icon').toggleAttribute('hidden', !cheaper);
-  $('charger-power').hidden = cheaper || wait;
-  $('ev-plan-status').hidden = !cheaper && !wait;
-  if (cheaper) {
-    text('charger-status', t('nearbyChargingCardSaving').replace('{saving}', euro(saving)));
-    text('ev-plan-status', t(best.free === 1 ? 'nearbyChargingCardOne' : 'nearbyChargingCardMany')
-      .replace('{kwh}', kwh).replace('{count}', best.free));
-  } else if (wait) {
-    text('charger-status', t('nearbyChargingCardWait').replace('{time}', time(future.from * 1000)));
-    text('ev-plan-status', `${kwh} kWh · ${euro(later)}`);
+  const profiles = nearbyCharging?.profiles;
+  let publicCheaper = false;
+  for (const [vehicle, label] of [['mini', 'Mini'], ['volvo', 'Volvo']]) {
+    const quotes = profiles?.[vehicle];
+    const kwh = quotes?.sessionKwh ?? chargingProfiles[vehicle].kwh;
+    const home = Number.isFinite(currentPrice) ? currentPrice * kwh / 100 : NaN;
+    const later = future ? future.cost / 24 * kwh / 100 : NaN;
+    const best = fresh ? quotes?.best : null;
+    const baseline = Number.isFinite(later) ? Math.min(home, later) : home;
+    const saving = best ? Math.round((baseline - best.cost) * 100) / 100 : NaN;
+    const cheaper = saving > 0;
+    publicCheaper ||= cheaper;
+    const advice = $(`${vehicle}-advice`);
+    advice.classList.toggle('charging-savings', cheaper);
+    if (cheaper) {
+      advice.textContent = t('nearbyChargingShortSaving').replace('{saving}', euro(saving));
+    } else if (!best) {
+      advice.textContent = t(nearbyPending ? 'nearbyChargingLoadingRates' : 'nearbyChargingNoQuote');
+    } else if (!Number.isFinite(home)) {
+      advice.textContent = t('nearbyChargingShortPublic').replace('{price}', euro(best.cost));
+    } else if (later < home) {
+      advice.textContent = t('nearbyChargingCardWait').replace('{time}', time(future.from * 1000));
+    } else {
+      advice.textContent = t('nearbyChargingShortHome').replace('{price}', euro(home));
+    }
+    text(`nearby-charging-${vehicle}-summary`, `${label} · ${t('nearbyChargingProfileSummary').replace('{kwh}', new Intl.NumberFormat(language === 'nl' ? 'nl-NL' : 'en-GB', { maximumFractionDigits: 3 }).format(kwh))
+      .replace('{now}', amount(home)).replace('{later}', amount(later)).replace('{public}', amount(best?.cost))}`);
   }
-  for (const button of document.querySelectorAll('[data-vehicle]'))
-    button.setAttribute('aria-pressed', String(button.dataset.vehicle === vehicle));
-  const amount = value => Number.isFinite(value) ? euro(value) : '—';
-  text('nearby-charging-summary', t('nearbyChargingProfileSummary').replace('{kwh}', kwh)
-    .replace('{now}', amount(home)).replace('{later}', amount(later)).replace('{public}', amount(best?.cost)));
-  const stations = quotes?.stations ?? [];
-  const statusText = status === 'ok'
-    ? t(stations.length ? 'nearbyChargingRadius' : 'nearbyChargingEmpty').replace('{radius}', nearbyCharging.radius)
-    : t(`nearbyCharging_${status}`);
+  $('nearby-charging-icon').toggleAttribute('hidden', !publicCheaper);
+  text('nearby-charging-note', t('nearbyChargingSessionNote').replace('{fee}', euro(nearbyCharging?.startFee ?? publicStartFee)));
+  const stations = profiles?.mini?.stations ?? [];
+  const haveQuotes = stations.some(({ quote }) => quote) || profiles?.volvo?.stations.some(({ quote }) => quote);
+  let statusText = t(`nearbyCharging_${status}`);
+  if (status === 'ok') {
+    statusText = t(stations.length ? 'nearbyChargingRadius' : 'nearbyChargingEmpty').replace('{radius}', nearbyCharging.radius);
+    if (stations.length && !haveQuotes && !nearbyPending)
+      statusText = t(nearbyCharging.tariffStatus === 'unavailable' ? 'nearbyChargingDownloadFailed' : 'nearbyChargingNoMatch');
+  }
   text('nearby-charging-status', statusText);
   const list = $('nearby-charging-list');
-  list.dataset.stale = Date.now() - nearbyReceivedAt >= 90000 ? 'true' : '';
-  list.replaceChildren(...stations.map(({ name, distance, status, quote }) => {
+  list.dataset.stale = fresh ? '' : 'true';
+  list.replaceChildren(...stations.map(({ name, distance, status, quote }, index) => {
     const row = document.createElement('li');
     const title = document.createElement('strong');
     title.textContent = `${name} · ${distance} m`;
     const detail = document.createElement('span');
-    const amount = quote ? [euro(quote.cost), quote.energyRate != null ? `${euro(quote.energyRate)}/kWh` : '',
-      t(!quote.confirmed ? 'nearbyChargingUnconfirmed' : quote.regular ? 'nearbyChargingRegular' : 'nearbyChargingAdHoc')].filter(Boolean).join(' · ') : t('nearbyChargingUnknownPrice');
-    const availability = Date.now() - nearbyReceivedAt < 90000 ? status : 'unknown';
-    detail.textContent = `${t(`nearbyCharging_${availability}`)} · ${amount}`;
+    const volvo = profiles.volvo?.stations[index]?.quote;
+    const quotes = [quote, volvo].filter(Boolean);
+    const amounts = quotes.length ? [
+      `Mini ${amount(quote?.cost)}`, `Volvo ${amount(volvo?.cost)}`,
+      t(quotes.some(value => !value.confirmed) ? 'nearbyChargingUnconfirmed' :
+        quotes.every(value => value.regular) ? 'nearbyChargingRegular' : 'nearbyChargingAdHoc'),
+    ].join(' · ') : t('nearbyChargingUnknownPrice');
+    detail.textContent = `${t(`nearbyCharging_${fresh ? status : 'unknown'}`)} · ${amounts}`;
     row.append(title, detail);
     return row;
   }));
@@ -404,13 +415,6 @@ $('logout').addEventListener('click', async () => {
 $('refresh').addEventListener('click', refresh);
 for (const day of ['today', 'tomorrow']) $(day).addEventListener('click', () => { selected = day; if (data) render(); });
 const details = initializeDetails({ api, t, format, time, svgNode, onUnauthorized: showLogin, onRefresh: refresh, onSunshine(series) { weatherSunshine = series; if (data) render(); } });
-for (const button of document.querySelectorAll('[data-vehicle]')) {
-  button.addEventListener('click', () => {
-    vehicle = button.dataset.vehicle;
-    try { localStorage.setItem('energydeck-charging-vehicle', vehicle); } catch { /* optional storage */ }
-    if (data) render();
-  });
-}
 for (const id of ['status-car', 'nearby-charging-home', 'nearby-charging-refresh']) {
   $(id).addEventListener('click', () => {
     $('nearby-charging').scrollIntoView();

@@ -1,5 +1,6 @@
 import { priceDayBounds } from './public/charts.js';
 import { batteryPlan } from './public/battery-plan.js';
+import { chargingProfiles, publicStartFee } from './public/charging-profiles.js';
 
 // All Homey polling is server-side, read-only, and restricted to configured IDs.
 export function configuration(env = process.env) {
@@ -27,11 +28,23 @@ export function configuration(env = process.env) {
   const chargingRadius = number('ENERGYDECK_CHARGING_RADIUS_M', 200);
   if (!Number.isInteger(chargingRadius) || chargingRadius < 25 || chargingRadius > 1000)
     throw new Error('ENERGYDECK_CHARGING_RADIUS_M must be an integer from 25 to 1000');
+  const chargingCapacity = (key, fallback) => {
+    const kwh = number(key, fallback);
+    if (kwh <= 0 || kwh > 1000 || Math.abs(kwh * 1000 - Math.round(kwh * 1000)) > 1e-8)
+      throw new Error(`Invalid ${key}: expected a positive capacity of at most 1000 kWh with at most three decimals`);
+    return kwh;
+  };
+  const chargingKwh = {
+    mini: chargingCapacity('ENERGYDECK_EV_MINI_CAPACITY_KWH', chargingProfiles.mini.kwh),
+    volvo: chargingCapacity('ENERGYDECK_EV_VOLVO_CAPACITY_KWH', chargingProfiles.volvo.kwh),
+  };
+  const chargingStartFee = number('ENERGYDECK_PUBLIC_START_FEE_EUR', publicStartFee);
+  if (chargingStartFee < 0) throw new Error('ENERGYDECK_PUBLIC_START_FEE_EUR must be non-negative');
   const chargingDisplayToken = env.ENERGYDECK_CHARGING_DISPLAY_TOKEN?.trim() || '';
   if (chargingDisplayToken && !/^[a-f0-9]{64}$/i.test(chargingDisplayToken))
     throw new Error('ENERGYDECK_CHARGING_DISPLAY_TOKEN must contain 64 hexadecimal characters');
   return {
-    chargingRadius, chargingDisplayToken, accessCode, address, origin, secureCookie,
+    chargingRadius, chargingKwh, chargingStartFee, chargingDisplayToken, accessCode, address, origin, secureCookie,
     token: env.HOMEY_TOKEN || '',
     demo: env.ENERGYDECK_WEB_DEMO === 'true',
     demoState: { charging: false },

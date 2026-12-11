@@ -51,8 +51,8 @@ test('chooses the cheapest confirmed free connector and keeps other in-radius st
   const result = await load();
   assert.equal(result.radius, 200);
   assert.deepEqual(result.best, { name: 'cheaper', distance: 50, free: 2, cost: 7.26, energyRate: 0.363 });
-  assert.equal(result.profiles.mini.sessionKwh, 17);
-  assert.equal(result.profiles.mini.best.cost, 6.92);
+  assert.equal(result.profiles.mini.sessionKwh, 39.5);
+  assert.equal(result.profiles.mini.best.cost, 15.09);
   assert.equal(result.profiles.volvo.sessionKwh, 18);
   assert.equal(result.profiles.volvo.best.cost, 7.28);
   assert.equal(result.stations.length, 7);
@@ -74,6 +74,26 @@ test('chooses the cheapest confirmed free connector and keeps other in-radius st
   assert.equal(requests, 5, 'the next day also refreshes tariffs');
 });
 
+test('uses the configured vehicle capacities and start fee for both profiles', async () => {
+  const config = configuration({
+    ENERGYDECK_WEB_ACCESS_CODE: '001122', ENERGYDECK_LATITUDE: '52', ENERGYDECK_LONGITUDE: '5',
+    ENERGYDECK_EV_MINI_CAPACITY_KWH: '39.5', ENERGYDECK_EV_VOLVO_CAPACITY_KWH: '22',
+    ENERGYDECK_PUBLIC_START_FEE_EUR: '0.5',
+  });
+  const billed = tariff('one', 0.3);
+  billed.elements[0].price_components[0].step_size = 1000;
+  const load = createNearbyCharging(config, async url => url.endsWith('.gz') ?
+    new Response(gzipSync(JSON.stringify([billed]))) :
+    Response.json({ features: [point('near', 20, { ids: ['one'] })] }), () => now);
+  const result = await load();
+  assert.equal(result.tariffStatus, 'matched');
+  assert.equal(result.startFee, 0.5);
+  assert.equal(result.profiles.mini.sessionKwh, 39.5);
+  assert.equal(result.profiles.mini.best.cost, 15.02);
+  assert.equal(result.profiles.volvo.sessionKwh, 22);
+  assert.equal(result.profiles.volvo.best.cost, 8.49);
+});
+
 test('retries a failed tariff download after five minutes', async () => {
   let clock = now, downloads = 0;
   const load = createNearbyCharging({ latitude: 52, longitude: 5 }, async url => {
@@ -86,7 +106,7 @@ test('retries a failed tariff download after five minutes', async () => {
   assert.equal((await load()).profiles.mini.best, null);
   assert.equal(downloads, 1);
   clock += 60000;
-  assert.equal((await load()).profiles.mini.best.cost, 6.92);
+  assert.equal((await load()).profiles.mini.best.cost, 15.09);
   assert.equal(downloads, 2);
 });
 

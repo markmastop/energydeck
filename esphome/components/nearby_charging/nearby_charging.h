@@ -15,6 +15,7 @@ class NearbyCharging : public Component {
     int free{0};
     bool regular{false};
     bool confirmed{false};
+    float energy_cost{NAN};
   };
   struct ConnectorGroup {
     std::vector<std::string> tariffs;
@@ -33,15 +34,17 @@ class NearbyCharging : public Component {
   std::string locations_url() const;
   bool load_locations(const std::string &body, time_t now);
   void refresh_tariffs(time_t now, std::function<void()> done);
-  Offer offer(const Station &station, time_t now, bool confirmed_only = false) const;
+  Offer offer(const Station &station, time_t now, float kwh, bool confirmed_only = false) const;
   bool tariff_loading() const { return tariff_loading_; }
+  bool tariff_failed() const { return tariff_failed_; }
+  void report_locations(const char *state) const;
   const std::vector<Station> &stations() const { return stations_; }
 
  private:
   struct Tariff {
     char key[80]{};
     float rate{NAN};
-    int starts{0}, ends{0};
+    int starts{0}, ends{0}, energy_step_wh{1};
     time_t starts_at{0};
     bool regular{false}, confirmed{false};
   };
@@ -54,7 +57,7 @@ class NearbyCharging : public Component {
   double lat_, lon_;
   int radius_;
   float fallback_vat_;
-  bool tariff_loading_{false};
+  bool tariff_loading_{false}, tariff_failed_{false};
   ESPPreferenceObject preference_;
   Cache cache_;
   std::vector<Station> stations_;

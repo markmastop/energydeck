@@ -42,7 +42,7 @@ export function chargingQuote(tariff, watts, now, fallbackVat, { kwh: sessionKwh
     const gross = price * (1 + (vat ?? fallbackVat) / 100);
     if (type === 'ENERGY') {
       energyRate = gross;
-      cost += gross * Math.ceil(sessionKwh * 1000 / step) * step / 1000;
+      cost += gross * Math.ceil(Math.round(sessionKwh * 1000) / step) * step / 1000;
     } else if (type === 'TIME') {
       cost += gross * Math.ceil(seconds / step) * step / 3600;
     } else if (type === 'FLAT') cost += gross;
@@ -81,12 +81,17 @@ function distanceFrom(latitude, longitude, lat, lon) {
 const byCost = (a, b) => a.cost - b.cost;
 export function createNearbyCharging(config, fetcher = fetch, clock = Date.now) {
   const { latitude, longitude, chargingRadius: radius = 200 } = config;
+  const sessions = Object.entries(chargingProfiles).map(([vehicle, { kwh }]) =>
+    [vehicle, { kwh: config.chargingKwh?.[vehicle] ?? kwh, startFee: config.chargingStartFee ?? publicStartFee }]);
   let tariffCache = new Map(), nextTariffCheck = 0, expires = 0;
   return singleFlight(async () => {
-    const base = { radius, sessionKwh: legacySession.kwh, stations: [], best: null };
+    const base = { radius, sessionKwh: legacySession.kwh, stations: [], best: null,
+      profiles: Object.fromEntries(sessions.map(([vehicle, { kwh }]) => [vehicle, { sessionKwh: kwh, stations: [], best: null }])),
+      startFee: sessions[0][1].startFee };
     if (config.demo || !Number.isFinite(latitude) || !Number.isFinite(longitude) ||
         Math.abs(latitude) >= 89 || Math.abs(longitude) > 180) return { ...base, status: 'unconfigured' };
     try {
+      let tariffUnavailable = false;
       const latDelta = radius / earthRadius * 180 / Math.PI;
       const lonDelta = latDelta / Math.cos(radians(latitude));
       const bbox = [longitude - lonDelta, latitude - latDelta, longitude + lonDelta, latitude + latDelta]
@@ -111,6 +116,7 @@ export function createNearbyCharging(config, fetcher = fetch, clock = Date.now) 
         } catch {
           // Keep the last successful tariff snapshot while retrying a failed download.
           nextTariffCheck = clock() + 300000;
+          tariffUnavailable = true;
         }
       }
       function compareStations(session) {
@@ -157,9 +163,10 @@ export function createNearbyCharging(config, fetcher = fetch, clock = Date.now) 
         return { sessionKwh: session.kwh, stations: stations.map(({ availableQuote, free, ...station }) => station),
           best: best ? { name: best.name, distance: best.distance, free: best.free, cost: best.availableQuote.cost, energyRate: best.availableQuote.energyRate } : null };
       }
-      const profiles = Object.fromEntries(Object.entries(chargingProfiles).map(([vehicle, { kwh }]) =>
-        [vehicle, compareStations({ kwh, startFee: publicStartFee })]));
-      return { ...base, status: 'ok', ...compareStations(legacySession), profiles };
+      const profiles = Object.fromEntries(sessions.map(([vehicle, session]) => [vehicle, compareStations(session)]));
+      const tariffStatus = [...tariffCache.keys()].some(key => keys.has(key)) && clock() < expires ? 'matched' :
+        tariffUnavailable || (keys.size > 0 && clock() >= expires) ? 'unavailable' : 'unmatched';
+      return { ...base, status: 'ok', ...compareStations(legacySession), profiles, tariffStatus };
     } catch {
       return { ...base, status: 'unavailable' };
     }

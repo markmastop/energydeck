@@ -1679,77 +1679,40 @@ lvgl:
                 text: "${energy_car_title}"
                 text_color: 0xEEF6F0
                 text_font: montserrat_14
-            - button: &ev_vehicle_button
-                id: ev_vehicle_mini
-                x: 92
-                y: 4
-                width: 50
-                height: 30
-                radius: 6
-                pad_all: 0
-                bg_color: 0x34463C
-                widgets:
-                  - label:
-                      align: CENTER
-                      text_color: 0xEEF6F0
-                      text_font: montserrat_12
-                      text: "Mini"
-                on_click:
-                  - script.execute:
-                      id: select_ev_vehicle
-                      volvo: false
-            - button:
-                <<: *ev_vehicle_button
-                id: ev_vehicle_volvo
-                x: ${92 + 50 + home_card_gap}
-                width: 58
-                widgets:
-                  - label:
-                      align: CENTER
-                      text_color: 0xEEF6F0
-                      text_font: montserrat_12
-                      text: "Volvo"
-                on_click:
-                  - script.execute:
-                      id: select_ev_vehicle
-                      volvo: true
             - label:
                 id: ev_status_label
-                x: 12
-                y: 38
+                x: 58
+                y: 11
                 text: ${car_checking}
-                text_color: 0xEEF6F0
-                width: 194
-                height: 18
-                text_font: montserrat_14
+                text_color: 0xA9B8AE
+                width: 152
+                height: 14
+                text_font: montserrat_10
+                text_align: RIGHT
                 long_mode: DOT
             - label:
                 id: ev_detail_label
+                hidden: true
+                text: ""
+            - label:
+                id: ev_mini_advice
                 x: 12
-                y: 58
-                text: ${car_try_again}
-                text_color: 0xA9B8AE
-                width: 194
-                height: 16
+                y: 30
+                width: 200
+                height: 17
+                text: "Mini"
                 text_font: montserrat_12
+                text_color: 0xEEF6F0
                 long_mode: DOT
             - label:
-                id: nearby_charging_home
+                id: ev_volvo_advice
                 x: 12
-                y: 38
-                width: 194
-                text: ""
-                text_font: montserrat_14
-                text_color: 0x62D98A
-                long_mode: DOT
-            - label:
-                id: ev_advice_detail
-                x: 12
-                y: 58
-                width: 194
-                text: ""
+                y: 50
+                width: 200
+                height: 17
+                text: "Volvo"
                 text_font: montserrat_12
-                text_color: 0xA9B8AE
+                text_color: 0xEEF6F0
                 long_mode: DOT
             - label:
                 x: 12

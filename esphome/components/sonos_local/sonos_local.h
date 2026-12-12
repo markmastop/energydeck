@@ -179,6 +179,7 @@ struct Request {
   std::string url() const {
     return host + (service == "ContentDirectory" ? "/MediaServer/ContentDirectory/Control" :
       service == "ZoneGroupTopology" ? "/ZoneGroupTopology/Control" :
+      service == "GroupRenderingControl" ? "/MediaRenderer/GroupRenderingControl/Control" :
       service == "RenderingControl" ? "/MediaRenderer/RenderingControl/Control" : "/MediaRenderer/AVTransport/Control");
   }
   std::string soap_action() const { return "\"urn:schemas-upnp-org:service:" + service + ":1#" + action + "\""; }
@@ -466,16 +467,11 @@ class State {
     }
     return name.empty() ? current_name() : name;
   }
-  int group_volume_min() const {
+  int group_volume() const {
     const auto *anchor = systems_known && systems_complete ? system(current().uuid) : nullptr;
     if (!anchor) return -1;
-    int lowest = 100;
-    for (const auto &s : systems) if (s.coordinator == anchor->coordinator) {
-      const auto r = cached_room(s);
-      if (r.volume < 0) return -1;
-      lowest = std::min(lowest, r.volume);
-    }
-    return lowest;
+    if (!has_group(*anchor, systems)) return current().volume;
+    return coordinator_value(*anchor, false);
   }
   bool select_system(const std::string &uuid) {
     const auto *s = system(uuid);
@@ -513,17 +509,13 @@ class State {
   bool radio_confirmed() const { return grouped() && rooms[0].known() && rooms[1].known() && rooms[0].playing && rooms[1].playing && !rooms[0].tv; }
   bool has_request() const { return cursor_ < requests_.size(); }
   const Request &request() const { return requests_[cursor_]; }
-  bool can_volume() const {
-    return current().known() && current().volume >= 0;
+  bool can_volume(bool group = false) const {
+    return current().known() && (group ? group_volume() >= 0 : current().volume >= 0);
   }
-  bool can_mute() const { return current().known() && current().mute >= 0; }
-  bool muted(bool group = false) const {
-    if (!group) return current().mute == 1;
-    const auto *anchor = systems_known && systems_complete ? system(current().uuid) : nullptr;
-    if (!anchor) return false;
-    for (const auto &s : systems) if (s.coordinator == anchor->coordinator && cached_room(s).mute != 1) return false;
-    return true;
+  bool can_mute(bool group = false) const {
+    return current().known() && mute_value(group) >= 0;
   }
+  bool muted(bool group = false) const { return mute_value(group) == 1; }
   void switch_room() { if (selected < 2 && !grouped()) { selected = 1 - selected; manual_ = true; explicit_uuid_.clear(); } }
   std::string scope() const {
     const auto &r = current();
@@ -597,28 +589,22 @@ class State {
         command_error = xml.has("Fault") ? std::max(0, number(xml.text("errorCode"))) : 0;
         command_failed = true; requests_.clear(); cursor_ = 0; return;
       }
-      if (!control_systems_.empty() && req.action == (target_action_ == 5 ? "GetMute" : "GetVolume")) {
-        const int v = number(xml.text(target_action_ == 5 ? "CurrentMute" : "CurrentVolume"), target_action_ == 5 ? 1 : 100);
-        if (v < 0 || (control_reads_ >= control_systems_.size() && v != control_target_)) {
+      if (req.action == "GetGroupVolume" || req.action == "GetGroupMute") {
+        const bool mute = target_action_ == 5;
+        const int value = number(xml.text(mute ? "CurrentMute" : "CurrentVolume"), mute ? 1 : 100);
+        if (value < 0 || (native_group_target_ >= 0 && value != native_group_target_)) {
           command_failed = true; requests_.clear(); cursor_ = 0; return;
         }
-        const auto &member = control_systems_[control_reads_ % control_systems_.size()];
-        auto cached = cached_room(member);
-        if (target_action_ == 5) cached.mute = v; else cached.volume = v;
-        room_cache_[member.uuid] = cached;
-        if (control_reads_ < control_systems_.size()) control_min_ = std::min(control_min_, v);
-        ++control_reads_;
-        if (control_reads_ == control_systems_.size()) {
-          control_target_ = target_action_ == 5 ? (control_min_ == 1 ? 0 : 1) :
-            std::max(0, std::min(100, control_min_ + (target_action_ == 1 ? -2 : 2)));
-          for (const auto &s : control_systems_) requests_.push_back({s.host, "RenderingControl", target_action_ == 5 ? "SetMute" : "SetVolume",
-            "<InstanceID>0</InstanceID><Channel>Master</Channel><" + std::string(target_action_ == 5 ? "DesiredMute" : "DesiredVolume") + ">" +
-            std::to_string(control_target_) + "</" + (target_action_ == 5 ? "DesiredMute" : "DesiredVolume") + ">", target_room_});
-          // Verify all members, including rooms outside the three playback slots.
-          for (const auto &s : control_systems_) requests_.push_back({s.host, "RenderingControl", target_action_ == 5 ? "GetMute" : "GetVolume",
-            "<InstanceID>0</InstanceID><Channel>Master</Channel>", target_room_});
-        }
-        if (control_reads_ == control_systems_.size() * 2) group_control_verified_ = true;
+        (mute ? coordinator_mute_ : coordinator_volume_) = value;
+        if (native_group_target_ < 0) {
+          native_group_target_ = mute ? 1 - value : std::clamp(value + (target_action_ == 1 ? -2 : 2), 0, 100);
+          if (value != native_group_target_) {
+            const std::string field = mute ? "DesiredMute" : "DesiredVolume";
+            requests_.push_back({req.host, "GroupRenderingControl", mute ? "SetGroupMute" : "SetGroupVolume",
+              "<InstanceID>0</InstanceID><" + field + ">" + std::to_string(native_group_target_) + "</" + field + ">", target_room_});
+            requests_.push_back(req);
+          } else group_control_verified_ = true;
+        } else group_control_verified_ = true;
       }
       if (settling) {
         bool ready = false;
@@ -721,6 +707,10 @@ class State {
         if (r.cover.empty()) r.cover = r.station_cover;
       }
     }
+    if (req.room == -3) {
+      if (req.action == "GetGroupVolume") coordinator_volume_ = ok ? number(xml.text("CurrentVolume"), 100) : -1;
+      if (req.action == "GetGroupMute") coordinator_mute_ = ok ? number(xml.text("CurrentMute"), 1) : -1;
+    }
     if (req.room == -2 && (req.action == "GetVolume" || req.action == "GetMute")) {
       const auto it = std::find_if(pending_systems_.begin(), pending_systems_.end(), [&](const System &s) { return s.host == req.host; });
       if (it != pending_systems_.end()) {
@@ -752,6 +742,8 @@ class State {
           std::none_of(requests_.begin(), requests_.end(), [&](const Request &r) { return r.host == s.host && r.action == "GetVolume"; }))
         for (const auto &action : {"GetVolume", "GetMute"}) requests_.push_back({s.host, "RenderingControl", action, "<InstanceID>0</InstanceID><Channel>Master</Channel>", -2});
     }
+    if (cursor_ == requests_.size() && req.room != -3 && topology_ok_ && pending_complete_)
+      queue_coordinator_volume(pending_systems_);
   }
   // Transport/media/position arrive before optional action and speaker controls.
   // Publish that usable snapshot without finishing or mutating the read queue.
@@ -838,25 +830,23 @@ class State {
     selected = captured_room_;
     command_failed = false; command_error = 0; requests_.clear(); cursor_ = 0; commanding_ = true;
     if (action < 0 || action > 5 || captured_scope_.empty() || captured_scope_ != scope() || !current().known()) return false;
-    if ((action == 0 && current().tv) || ((action == 1 || action == 2) && !can_volume()) ||
+    if ((action == 0 && current().tv) || ((action == 1 || action == 2) && !can_volume(captured_group_controls_)) ||
         (action == 3 && (current().tv || !current().previous)) || (action == 4 && (current().tv || !current().next)) ||
-        (action == 5 && !can_mute())) return false;
+        (action == 5 && !can_mute(captured_group_controls_))) return false;
     target_action_ = action; target_scope_ = scope(); target_room_ = selected;
     target_playing_ = !current().playing; target_volumes_ = {{-1, -1, -1}};
-    control_systems_.clear(); control_reads_ = 0; group_control_verified_ = false;
+    native_group_control_ = false;
+    group_control_verified_ = false;
     if ((action == 1 || action == 2 || action == 5) && captured_group_controls_) {
-      const auto *anchor = systems_known ? system(current().uuid) : nullptr;
-      if (!anchor || !systems_complete) return false;
-      for (const auto &s : systems) if (s.coordinator == anchor->coordinator) control_systems_.push_back(s);
-      if (control_systems_.size() > 1) {
-        // Read every member before writing: both the volume baseline and
-        // the all-muted toggle state must come from fresh group readings.
-        control_min_ = 100;
-        for (const auto &s : control_systems_) requests_.push_back({s.host, "RenderingControl", action == 5 ? "GetMute" : "GetVolume",
-          "<InstanceID>0</InstanceID><Channel>Master</Channel>", selected});
+      const auto *anchor = systems_known && systems_complete ? system(current().uuid) : nullptr;
+      if (!anchor) return false;
+      if (has_group(*anchor, systems)) {
+        native_group_control_ = true;
+        native_group_target_ = -1;
+        requests_.push_back({anchor->coordinator_host, "GroupRenderingControl", action == 5 ? "GetGroupMute" : "GetGroupVolume",
+          "<InstanceID>0</InstanceID>", selected});
         return true;
       }
-      control_systems_.clear();
     }
     target_mute_ = !muted(); target_track_uri_ = current().track_uri;
     if (action == 0) requests_.push_back({current().coordinator_host, "AVTransport", target_playing_ ? "Play" : "Pause",
@@ -989,10 +979,10 @@ class State {
     if (!r.known() || target_scope_ != r.uuid + "|" + r.coordinator + "|" + r.members) return false;
     if (target_action_ == 0) return !r.transitioning && r.playing == target_playing_;
     if (target_action_ == 3 || target_action_ == 4) return !r.track_uri.empty() && r.track_uri != target_track_uri_;
-    if (!control_systems_.empty() && target_action_ == 5) return !command_failed && group_control_verified_;
+    if (native_group_control_ && (target_action_ == 1 || target_action_ == 2 || target_action_ == 5))
+      return !command_failed && group_control_verified_;
     if (target_action_ == 5) return r.mute == target_mute_;
     if (target_action_ == 6) return r.playing && !r.transport_error && favorite_source_matches(favorite_uri_, r.uri) && (favorite_track_ < 0 || (r.track >= favorite_track_ && r.track < favorite_end_track_));
-    if (!control_systems_.empty()) return !command_failed && group_control_verified_;
     for (int i = 0; i < 3; ++i) if (target_volumes_[i] >= 0 && room(i).volume != target_volumes_[i]) return false;
     return true;
   }
@@ -1021,13 +1011,47 @@ class State {
   int target_mute_ = 0, favorite_track_ = -1, favorite_end_track_ = -1;
   unsigned favorite_settle_reads_ = 0;
   bool captured_group_controls_ = false, group_control_verified_ = false;
-  std::vector<System> control_systems_;
-  size_t control_reads_ = 0;
-  int control_min_ = 100, control_target_ = 0;
+  bool native_group_control_ = false;
   std::array<int, 3> target_volumes_{{-1, -1, -1}};
   const System *system(const std::string &uuid) const {
     for (const auto &s : systems) if (s.uuid == uuid) return &s;
     return nullptr;
+  }
+  int coordinator_volume_ = -1, coordinator_mute_ = -1, native_group_target_ = -1;
+  std::string group_volume_scope_;
+  int coordinator_value(const System &member, bool mute) const {
+    if (group_volume_scope_ != group_key(member)) return -1;
+    return mute ? coordinator_mute_ : coordinator_volume_;
+  }
+  int mute_value(bool group) const {
+    if (!group) return current().mute;
+    const auto *anchor = systems_known && systems_complete ? system(current().uuid) : nullptr;
+    if (!anchor) return -1;
+    return !has_group(*anchor, systems) ? current().mute : coordinator_value(*anchor, true);
+  }
+  static bool has_group(const System &member, const std::vector<System> &inventory) {
+    return std::any_of(inventory.begin(), inventory.end(), [&](const System &s) {
+      return s.uuid != member.uuid && s.coordinator == member.coordinator;
+    });
+  }
+  static std::string group_key(const System &member) {
+    return member.coordinator + "|" + member.coordinator_host + "|" + member.members;
+  }
+  void queue_coordinator_volume(const std::vector<System> &inventory) {
+    const auto &uuid = pending_[selected].uuid;
+    const auto anchor = std::find_if(inventory.begin(), inventory.end(), [&](const System &s) { return s.uuid == uuid; });
+    if (anchor == inventory.end()) return;
+    const bool coordinator_responded = current_poll_ >= 0 ? pending_[current_poll_].known() :
+      std::any_of(pending_.begin(), pending_.end(), [&](const Room &r) {
+        return r.coordinator == anchor->coordinator && r.known();
+      });
+    if (!coordinator_responded) return;
+    if (!has_group(*anchor, inventory)) return;
+    const auto scope = group_key(*anchor);
+    if (scope != group_volume_scope_) coordinator_volume_ = coordinator_mute_ = -1;
+    group_volume_scope_ = scope;
+    for (const auto *action : {"GetGroupVolume", "GetGroupMute"})
+      requests_.push_back({anchor->coordinator_host, "GroupRenderingControl", action, "<InstanceID>0</InstanceID>", -3});
   }
   Room cached_room(const System &s) const {
     const auto found = room_cache_.find(s.uuid);

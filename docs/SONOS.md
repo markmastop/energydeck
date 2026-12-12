@@ -219,20 +219,14 @@ Sonos updates.
 - Starting or stopping playback does not change the current page. Dashboard Gas
   and Climate remain manually available.
 
-Pause/Play goes directly to the selected room's coordinator. Player minus/plus
-reads every visible member of its actual group and sets them all to the lowest
-volume minus/plus two percentage points, clamped to 0–100. For example, 10%/20%
-becomes 8%/8% with minus or 12%/12% with plus. Thus the first plus can lower the
-louder rooms. Equal percentages do not imply equal perceived loudness.
-Explicit room selection does not narrow player volume scope. On the **Rooms** tab,
-the same minus/plus controls target only the selected room, labelled Room.
-Grouping drafts never determine volume targets. All group volumes must be valid
-before any write; a failed/uncertain write stops the sequence without retries or
-rollback. Both implementations read back every group member to confirm the result. Mute
-uses the same group scope in the player and single-room scope on Rooms. A mixed
-group is shown as audible; the first mute click mutes every member. Only a fully
-muted group is offered Unmute. Missing readings abort without any write. Transport and favorites follow
-the actual coordinator, so they affect its current group.
+Player controls use the current Sonos group coordinator discovered from the
+group topology. Volume reads and adjustments use the coordinator’s group
+volume, with two percentage points per step, clamped to 0–100. Group mute
+uses the coordinator’s mute setting. Each group write is checked by reading
+back from that coordinator. An unconfirmed write is never repeated.
+The selected room and group draft do not override the discovered coordinator.
+On the **Rooms** tab, minus/plus and mute target only the selected physical room.
+Transport and favorites continue to use that room’s actual group coordinator.
 Previous/Next are enabled only when Sonos reports the action available.
 Playback controls and favorite selection inherently affect the coordinator's
 actual group, so avoid adding unrelated rooms if they should remain unaffected.
@@ -241,8 +235,8 @@ Commands are only created after a user click. For ordinary playback controls, th
 fresh topology/volume is read, and a changed group scope cancels the command.
 Controls are disabled while a command is being checked/sent and for unavailable
 data. Once Sonos acknowledges an ordinary playback/skip or room-volume command,
-controls are released immediately. Group volume/mute commands also verify every
-member with a volume read before releasing controls. A background poll starts
+controls are released immediately. Group volume and mute use a read-back
+from every affected room, or from the coordinator for a coordinator volume command. A background poll starts
 without waiting for
 its result; subsequent status snapshots confirm the latest command. An
 unconfirmed action is reported after 15 seconds as observed by a completed poll.

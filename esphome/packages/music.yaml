@@ -680,6 +680,7 @@ script:
           esphome::ui_performance::set_text(id(music_cover_fallback), room.tv ? "${music_tv}" : LV_SYMBOL_AUDIO);
           esphome::ui_performance::set_text(lv_obj_get_child(id(music_minus), 0), LV_SYMBOL_VOLUME_MID);
           esphome::ui_performance::set_text(lv_obj_get_child(id(music_plus), 0), LV_SYMBOL_VOLUME_MAX);
+          const bool group_controls = !(id(music_page_open) && id(music_content_tab) == 1);
           const std::string selected_volume = known && room.volume >= 0 ? std::to_string(room.volume) + "%" : "--";
           esphome::ui_performance::set_text(lv_obj_get_child(id(music_play), 0),
             waiting ? LV_SYMBOL_REFRESH : room.tv ? "${music_tv}" : playing ? LV_SYMBOL_PAUSE : LV_SYMBOL_PLAY);
@@ -688,10 +689,10 @@ script:
           for (auto *button : {id(music_play), id(music_minus), id(music_plus), id(music_previous), id(music_next), id(music_mute)}) {
             bool unavailable = !known;
             if (button == id(music_play)) unavailable |= room.tv;
-            else if (button == id(music_minus) || button == id(music_plus)) unavailable |= !s.can_volume();
+            else if (button == id(music_minus) || button == id(music_plus)) unavailable |= !s.can_volume(group_controls);
             else if (button == id(music_previous)) unavailable |= room.tv || !room.previous;
             else if (button == id(music_next)) unavailable |= room.tv || !room.next;
-            else unavailable |= !s.can_mute();
+            else unavailable |= !s.can_mute(group_controls);
             if (waiting || unavailable) lv_obj_add_state(button, LV_STATE_DISABLED);
             else lv_obj_clear_state(button, LV_STATE_DISABLED);
           }
@@ -803,8 +804,8 @@ script:
           // Retain clear word labels in the compact card's existing layout.
           esphome::ui_performance::set_text(lv_obj_get_child(id(small_music_play), 0),
             waiting ? "${music_button_wait}" : room.tv ? "${music_tv}" : playing ? "${music_pause}" : "${music_resume}");
-          // Group values show the lowest member, the baseline of the next step.
-          const int lowest = s.group_volume_min();
+          // The displayed group value comes from the current coordinator.
+          const int lowest = s.group_volume();
           const std::string group_volume = lowest < 0 ? "--" : std::to_string(lowest) + "%";
           esphome::ui_performance::set_text_fmt(id(music_volume),
             id(music_page_open) && id(music_content_tab) == 1 ? "${music_room_volume_format}" : "${music_group_volume_format}",

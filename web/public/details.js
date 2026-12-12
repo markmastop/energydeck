@@ -282,7 +282,9 @@ export function initializeDetails({ api, t, format, time, svgNode, onUnauthorize
     const controls = node('div', 'player-controls');
     const transportRow = node('div', 'transport-row'), volumeRow = node('div', 'volume-row');
     const actions = player.actions || [], locked = commandBusy || sonos?.busy || Date.now() - player.updatedAt > 45000;
-    const volumeUnavailable = player.volume === null || (!(page === 'sonos' && view === 'rooms') && player.volumeValues?.some(item => item.value === null));
+    const roomVolume = page === 'sonos' && view === 'rooms';
+    const volume = roomVolume ? player.volume : player.groupVolume;
+    const volumeUnavailable = !Number.isFinite(volume);
     const control = (symbol, label, action, extra, disabled = false) => {
       const element = button(symbol, () => send(action, extra), action === 'play' || action === 'pause' ? 'transport play-button' : 'transport', locked || disabled);
       element.setAttribute('aria-busy', String(Boolean(commandBusy || sonos?.busy)));
@@ -300,9 +302,7 @@ export function initializeDetails({ api, t, format, time, svgNode, onUnauthorize
       return icon;
     };
     control('', 'volumeDown', 'volume', { delta: -2 }, volumeUnavailable).append(volumeIcon(false));
-    const roomVolume = page === 'sonos' && view === 'rooms';
-    const values = roomVolume ? [player.volume] : (player.volumeValues || [{ value: player.volume }]).map(item => item.value);
-    const displayed = values.some(value => value === null) ? '—' : `${Math.min(...values)}%`;
+    const displayed = volumeUnavailable ? '—' : `${volume}%`;
     volumeRow.append(node('span', 'volume-value', `${t(roomVolume ? 'roomVolume' : 'groupVolume')} ${displayed}`));
     control('', 'volumeUp', 'volume', { delta: 2 }, volumeUnavailable).append(volumeIcon(true));
     if (!compact) {
@@ -423,7 +423,6 @@ export function initializeDetails({ api, t, format, time, svgNode, onUnauthorize
       input.setAttribute('aria-label', `${t('groupWith')} ${entry.name}`);
       input.addEventListener('change', () => {
         explicitRoom = true;
-        sonos.player.volumeValues = [{ id: sonos.player.roomId, value: sonos.player.volume }];
         if (!draft) draft = { scope: sonos.scope, members: new Set(sonos.rooms.filter(r => r.coordinator === sonos.rooms.find(item => item.id === sonos.player.roomId)?.coordinator).map(r => r.id)), stale: false };
         if (input.checked) draft.members.add(entry.id); else draft.members.delete(entry.id);
         renderSonos();

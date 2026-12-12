@@ -121,6 +121,8 @@ function speakerMock(options = {}) {
   const rooms = seedRooms(), calls = [], states = new Map([['A', 'PLAYING'], ['C', 'STOPPED']]);
   const volumes = new Map(rooms.map(room => [room.id, options.initialVolumes?.[room.id] ?? 24]));
   const mutes = new Map(rooms.map(room => [room.id, options.initialMutes?.[room.id] ?? false]));
+  let coordinatorVolume = options.initialGroupVolume ?? 20;
+  let coordinatorMute = false;
   let uri = options.activeQueue ? 'x-rincon-queue:A#0' : 'x-sonosapi-stream:s87683?sid=254&flags=8224', track = options.queueTrack ?? 1;
   const fetcher = async (url, init) => {
     const action = init.headers?.SOAPAction?.match(/#([^"#]+)"$/)?.[1];
@@ -130,6 +132,8 @@ function speakerMock(options = {}) {
     let result = {};
     const origin = new URL(url).origin;
     const room = rooms.find(room => room.origin === origin);
+    if (['GetVolume', 'GetMute'].includes(action) && room.id === options.unreachableVolumeRoom)
+      throw new DOMException('Member did not respond', 'TimeoutError');
     if (action === 'GetZoneGroupState') result.ZoneGroupState = topologyXml(rooms);
     else if (action === 'GetTransportInfo') { result.CurrentTransportState = states.get(room.coordinator) || 'STOPPED'; result.CurrentTransportStatus = 'OK'; }
     else if (action === 'GetMediaInfo') { result.CurrentURI = options.tv ? 'x-sonos-htastream:A:spdif' : uri; result.CurrentURIMetaData = didl('Qmusic'); }
@@ -138,6 +142,10 @@ function speakerMock(options = {}) {
     else if (action === 'GetCurrentTransportActions') result.Actions = options.actions ?? 'Play,Pause,Next,Previous';
     else if (action === 'GetVolume') result.CurrentVolume = options.missingVolume ? '' : volumes.get(room.id);
     else if (action === 'GetMute') result.CurrentMute = options.missingMute ? '' : mutes.get(room.id) ? 1 : 0;
+    else if (action === 'GetGroupVolume') result.CurrentVolume = options.missingVolume ? '' : coordinatorVolume;
+    else if (action === 'GetGroupMute') result.CurrentMute = options.missingMute ? '' : Number(coordinatorMute);
+    else if (action === 'SetGroupMute') coordinatorMute = args.DesiredMute === '1';
+    else if (action === 'SetGroupVolume' && !options.ignoreGroupVolumeWrite) coordinatorVolume = Number(args.DesiredVolume);
     else if (action === 'SetVolume' && !options.ignoreVolumeWrite) volumes.set(room.id, Number(args.DesiredVolume));
     else if (action === 'SetMute') mutes.set(room.id, args.DesiredMute === '1');
     else if (action === 'Play') states.set(room.coordinator, 'PLAYING');
@@ -159,14 +167,14 @@ function speakerMock(options = {}) {
       const metadata = options.queue ? didl().replace('audioBroadcast', 'musicTrack') : didl();
       result.Result = `<DIDL-Lite xmlns:dc="urn:dc" xmlns:r="urn:r"><item id="fav"><dc:title>Qmusic</dc:title><res>x-sonosapi-stream:s87683?sid=254&amp;flags=8224</res><r:resMD>${escapeXml(metadata)}</r:resMD></item></DIDL-Lite>`;
     }
-    if (options.failWrite && ['SetVolume', 'Play', 'AddURIToQueue'].includes(action)) throw new Error('response lost');
+    if (options.failWrite && ['SetVolume', 'SetGroupVolume', 'Play', 'AddURIToQueue'].includes(action)) throw new Error('response lost');
     const fields = Object.entries(result).map(([key, value]) => `<${key}>${escapeXml(value)}</${key}>`).join('');
     return new Response(`<s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/"><s:Body><u:${action}Response xmlns:u="urn:sonos">${fields}</u:${action}Response></s:Body></s:Envelope>`);
   };
   return { fetcher, calls, rooms };
 }
 const sonosSettings = () => config({ SONOS_BOOTSTRAP_ADDRESS: origins[0] });
-const writeActions = ['Play', 'Pause', 'Next', 'Previous', 'SetVolume', 'SetMute', 'SetAVTransportURI', 'AddURIToQueue', 'Seek', 'DelegateGroupCoordinationTo', 'BecomeCoordinatorOfStandaloneGroup'];
+const writeActions = ['Play', 'Pause', 'Next', 'Previous', 'SetVolume', 'SetGroupVolume', 'SetMute', 'SetGroupMute', 'SetAVTransportURI', 'AddURIToQueue', 'Seek', 'DelegateGroupCoordinationTo', 'BecomeCoordinatorOfStandaloneGroup'];
 
 test('Sonos XML and origins reject entity documents and SSRF targets', () => {
   for (const address of ['http://127.0.0.1:1400', 'http://169.254.169.254:1400', 'https://192.168.1.10:1400', 'http://example.com:1400', 'http://192.168.1.10:8080']) assert.throws(() => speakerOrigin(address));
@@ -289,63 +297,46 @@ test('changed group scope blocks playback and TV disables transport while preser
   await assert.rejects(tvService.command({ action: 'pause', roomId: 'A', scope: state.scope }), error => error.code === 'actionUnavailable');
 });
 
-test('group volume aligns to the quietest member; room controls remain independent', async () => {
-  const mock = speakerMock({ initialVolumes: { A: 24, B: 16 } });
-  const service = createSonosService(sonosSettings(), mock.fetcher);
-  const initial = await service.get('A', false, true);
-  assert.equal(initial.player.volumeValues.length, 2);
-  await service.command({ action: 'volume', roomId: 'A', scope: initial.scope, delta: 2, combined: true });
-  const writes = mock.calls.filter(call => call.action === 'SetVolume');
-  assert.deepEqual(writes.map(call => Number(call.args.DesiredVolume)).sort((a,b) => a-b), [18, 18]);
-  await service.command({ action: 'volume', roomId: 'B', scope: initial.scope, delta: -2, combined: false });
-  assert.equal((await service.get('A')).player.volume, 18); assert.equal((await service.get('B')).player.volume, 16);
-});
-
-test('group volume reads every member before writing, handles bounds and never retries writes', async () => {
-  for (const [lowest, delta, expected] of [[10, 2, 12], [10, -2, 8], [0, -2, 0], [99, 2, 100], [100, 2, 100]]) {
-    const mock = speakerMock({ initialVolumes: { A: 100, B: 100, C: lowest } });
-    mock.rooms[2].coordinator = 'A';
-    const service = createSonosService(sonosSettings(), mock.fetcher);
-    const initial = await service.get('B', false, true);
-    assert.equal(initial.player.volumeValues.length, 3);
-    mock.calls.length = 0;
-    await service.command({ action: 'volume', roomId: 'B', scope: initial.scope, delta, combined: true });
-    const firstWrite = mock.calls.findIndex(call => call.action === 'SetVolume');
-    assert.equal(mock.calls.slice(0, firstWrite).filter(call => call.action === 'GetVolume').length, 3);
-    const writes = mock.calls.filter(call => call.action === 'SetVolume');
-    assert.equal(writes.length, 3);
-    assert.ok(writes.every(call => Number(call.args.DesiredVolume) === expected));
-  }
-  for (const options of [{ missingVolume: true }, { failWrite: true }, { ignoreVolumeWrite: true }]) {
-    const mock = speakerMock(options), service = createSonosService(sonosSettings(), mock.fetcher);
-    const initial = await service.get('B', false, true);
-    mock.calls.length = 0;
-    await assert.rejects(service.command({ action: 'volume', roomId: 'B', scope: initial.scope, delta: 2, combined: true }));
-    assert.equal(mock.calls.filter(call => call.action === 'SetVolume').length, options.failWrite ? 1 : options.ignoreVolumeWrite ? 2 : 0);
-  }
-});
-
-test('mute uses the same group scope as volume and reports mixed groups as audible', async () => {
-  const mock = speakerMock({ initialMutes: { A: false, B: true, C: true } }); mock.rooms[2].coordinator = 'A';
+test('group sound and transport use the current coordinator even when its follower is offline', async () => {
+  const mock = speakerMock({ unreachableVolumeRoom: 'B' });
   const service = createSonosService(sonosSettings(), mock.fetcher);
   const initial = await service.get('B', false, true);
+  assert.equal(initial.player.volume, null);
+  assert.equal(initial.player.groupVolume, 20);
   assert.equal(initial.player.mute, false);
-  for (const mute of [true, false]) {
-    mock.calls.length = 0;
-    await service.command({ action: 'mute', roomId: 'B', scope: initial.scope, combined: true, mute });
-    assert.equal(mock.calls.filter(call => call.action === 'SetMute').length, 3);
-    assert.equal((await service.get('B', false, true)).player.mute, mute);
+  assert.deepEqual(mock.calls.filter(call => writeActions.includes(call.action)), []);
+  for (const command of [{ action: 'volume', delta: 2 }, { action: 'mute', mute: true },
+    { action: 'pause' }, { action: 'play' }, { action: 'next' }, { action: 'previous' }]) {
+    await service.command({ ...command, roomId: 'B', scope: initial.scope, combined: true });
   }
-  await service.command({ action: 'mute', roomId: 'B', scope: initial.scope, combined: false, mute: true });
-  assert.equal((await service.get('B')).player.mute, true);
-  assert.equal((await service.get('A')).player.mute, false);
-  assert.equal((await service.get('B', false, true)).player.mute, false);
-  const missing = speakerMock({ missingMute: true });
-  const other = createSonosService(sonosSettings(), missing.fetcher);
-  const data = await other.get('B', false, true);
-  assert.equal(data.player.mute, null);
-  await assert.rejects(other.command({ action: 'mute', roomId: 'B', scope: data.scope, combined: true, mute: true }));
-  assert.equal(missing.calls.filter(call => call.action === 'SetMute').length, 0);
+  const writes = mock.calls.filter(call => writeActions.includes(call.action));
+  assert.deepEqual(writes.map(call => call.action), ['SetGroupVolume', 'SetGroupMute', 'Pause', 'Play', 'Next', 'Previous']);
+  assert.ok(writes.every(call => call.url.startsWith(origins[0])));
+  assert.equal(writes[0].args.DesiredVolume, '22');
+  const actual = await service.get('B', false, true);
+  assert.equal(actual.player.groupVolume, 22);
+  assert.equal(actual.player.mute, true);
+  await assert.rejects(service.command({ action: 'volume', roomId: 'B', scope: initial.scope, delta: 2, combined: false }));
+});
+
+test('group adjustments verify the coordinator and never resend a lost write', async () => {
+  for (const options of [{ missingVolume: true }, { failWrite: true }, { ignoreGroupVolumeWrite: true }]) {
+    const mock = speakerMock(options), service = createSonosService(sonosSettings(), mock.fetcher);
+    const initial = await service.get('B', false, true);
+    await assert.rejects(service.command({ action: 'volume', roomId: 'B', scope: initial.scope, delta: 2, combined: true }));
+    assert.equal(mock.calls.filter(call => call.action === 'SetGroupVolume').length, options.missingVolume ? 0 : 1);
+    assert.equal(mock.calls.filter(call => call.action === 'SetVolume').length, 0);
+  }
+  const mock = speakerMock({ initialGroupVolume: 100 }), service = createSonosService(sonosSettings(), mock.fetcher);
+  const initial = await service.get('B', false, true);
+  await service.command({ action: 'volume', roomId: 'B', scope: initial.scope, delta: 2, combined: true });
+  assert.equal(mock.calls.filter(call => call.action === 'SetGroupVolume').length, 0);
+  mock.rooms[0].coordinator = mock.rooms[1].coordinator = 'B';
+  await assert.rejects(service.command({ action: 'volume', roomId: 'B', scope: initial.scope, delta: -2, combined: true }),
+    error => error.code === 'roomChanged');
+  const regrouped = await service.get('B', false, true);
+  await service.command({ action: 'volume', roomId: 'B', scope: regrouped.scope, delta: -2, combined: true });
+  assert.ok(mock.calls.find(call => call.action === 'SetGroupVolume').url.startsWith(origins[1]));
 });
 
 test('radio favorites preserve group/volume and queue favorites append without clearing', async () => {

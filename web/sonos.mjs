@@ -8,6 +8,9 @@ const list = value => value == null ? [] : Array.isArray(value) ? value : [value
 const value = raw => typeof raw === 'string' ? raw : raw?.['#text'] || '';
 const hash = raw => createHash('sha256').update(raw).digest('hex');
 const transportState = reply => value(reply.CurrentTransportStatus) === 'OK' && ['PLAYING', 'PAUSED_PLAYBACK', 'STOPPED', 'TRANSITIONING', 'NO_MEDIA_PRESENT'].includes(value(reply.CurrentTransportState)) ? value(reply.CurrentTransportState) : 'UNKNOWN';
+function volumeValue(raw) {
+  return /^\d+$/.test(raw) && Number(raw) <= 100 ? Number(raw) : null;
+}
 function volumeRooms(rooms, selected, combined) {
   return combined ? rooms.filter(room => room.coordinator === selected.coordinator) : [selected];
 }
@@ -92,7 +95,7 @@ export function createSonosService(config, fetcher = fetch, clock = Date.now, pa
       items: room.id === 'RINCON_BEDROOM' ? [] : [{ number: 1, title: 'Dreams', artist: 'Fleetwood Mac' }, { number: 2, title: 'Never Going Back Again', artist: 'Fleetwood Mac' }, { number: 3, title: "Don't Stop", artist: 'Fleetwood Mac' }],
       next: room.id === 'RINCON_BEDROOM' ? null : { number: 2, title: 'Never Going Back Again', artist: 'Fleetwood Mac' } };
     model.player.mute = volumeRooms(model.rooms, room, combined).every(target => demoMutes.get(target.id));
-    model.player.volumeValues = volumeRooms(model.rooms, room, combined).map(item => ({ id: item.id, value: demoVolumes.get(item.id) }));
+    model.player.groupVolume = combined ? demoVolumes.get(room.coordinator) : model.player.volume;
     return model;
   }
   async function commandDemo(body) {
@@ -102,7 +105,7 @@ export function createSonosService(config, fetcher = fetch, clock = Date.now, pa
     if (body.scope !== model.scope) throw new AppError('roomChanged', 409);
     if (body.action === 'volume') {
       if (![2, -2].includes(body.delta)) throw new AppError('invalidCommand', 400);
-      const next = Math.max(0, Math.min(100, Math.min(...volumeRooms(demoModel.rooms, room, body.combined).map(target => demoVolumes.get(target.id))) + body.delta));
+      const next = Math.max(0, Math.min(100, demoVolumes.get(body.combined ? room.coordinator : room.id) + body.delta));
       for (const target of volumeRooms(demoModel.rooms, room, body.combined)) demoVolumes.set(target.id, next);
     } else if (body.action === 'mute') {
       if (typeof body.mute !== 'boolean') throw new AppError('invalidCommand', 400);
@@ -179,14 +182,13 @@ export function createSonosService(config, fetcher = fetch, clock = Date.now, pa
     const media = await soap(coordinator.origin, 'AVTransport', 'GetMediaInfo', { InstanceID: 0 });
     const position = await soap(coordinator.origin, 'AVTransport', 'GetPositionInfo', { InstanceID: 0 });
     const actions = await soap(coordinator.origin, 'AVTransport', 'GetCurrentTransportActions', { InstanceID: 0 });
-    const volume = await soap(room.origin, 'RenderingControl', 'GetVolume', { InstanceID: 0, Channel: 'Master' });
-    const mute = await soap(room.origin, 'RenderingControl', 'GetMute', { InstanceID: 0, Channel: 'Master' });
+    const volume = await soap(room.origin, 'RenderingControl', 'GetVolume', { InstanceID: 0, Channel: 'Master' }).catch(() => ({}));
+    const mute = await soap(room.origin, 'RenderingControl', 'GetMute', { InstanceID: 0, Channel: 'Master' }).catch(() => ({}));
     let item = {}, source = {};
     try { item = parseXml(value(position.TrackMetaData))?.['DIDL-Lite']?.item || {}; } catch { /* Empty metadata is normal for TV/idle. */ }
     try { source = parseXml(value(media.CurrentURIMetaData))?.['DIDL-Lite']?.item || {}; } catch { /* Optional station title. */ }
     const tv = value(media.CurrentURI).startsWith('x-sonos-htastream:');
     const healthy = value(transport.CurrentTransportStatus) === 'OK';
-    const number = Number(value(volume.CurrentVolume));
     // Real Sonos replies use comma + space; compare complete trimmed action
     // names just like the ESP, without accepting partial names such as NextTrack.
     const available = value(actions.Actions).split(',').map(action => action.trim()).filter(Boolean);
@@ -194,7 +196,7 @@ export function createSonosService(config, fetcher = fetch, clock = Date.now, pa
       scope: inventory.scope, state: transportState(transport), tv,
       title: tv ? 'TV' : (value(item.title) || value(source.title)).slice(0, 512), artist: tv ? '' : (value(item.creator) || value(item.artist)).slice(0, 256),
       album: tv ? '' : value(item.album).slice(0, 256), artwork: tv ? null : rememberArt(value(item.albumArtURI) || value(source.albumArtURI), coordinator.origin) || stationArtwork(value(source.title), value(media.CurrentURI)),
-      volume: /^\d+$/.test(value(volume.CurrentVolume)) && Number.isInteger(number) && number >= 0 && number <= 100 ? number : null,
+      volume: volumeValue(value(volume.CurrentVolume)),
       mute: ['0', '1'].includes(value(mute.CurrentMute)) ? value(mute.CurrentMute) === '1' : null,
       actions: healthy ? available : [], updatedAt: clock() };
     queueSources.set(room.id, { uri: value(media.CurrentURI), track: /^\d+$/.test(value(position.Track)) ? Number(value(position.Track)) : 0 });
@@ -335,35 +337,25 @@ export function createSonosService(config, fetcher = fetch, clock = Date.now, pa
             if (body.combined !== undefined && typeof body.combined !== 'boolean') throw new AppError('invalidCommand', 400);
             // Volume and mute follow the same actual group or selected-room scope.
             const targets = volumeRooms(inventory.rooms, room, body.combined);
-            if (body.action === 'volume') {
-              if (![2, -2].includes(body.delta)) throw new AppError('invalidCommand', 400);
-              const planned = [];
-              for (const selected of targets) {
-                const returned = value((await soap(selected.origin, 'RenderingControl', 'GetVolume', args)).CurrentVolume);
-                const raw = Number(returned);
-                if (!/^\d+$/.test(returned) || !Number.isInteger(raw) || raw < 0 || raw > 100) throw new AppError('sonosFailed');
-                planned.push({ origin: selected.origin, volume: raw });
-              }
-              const next = Math.max(0, Math.min(100, Math.min(...planned.map(item => item.volume)) + body.delta));
-              for (const selected of planned) await soap(selected.origin, 'RenderingControl', 'SetVolume', { ...args, DesiredVolume: next }, true);
-              if (body.combined && planned.length > 1) {
-                // Acknowledgements alone do not establish that every member reached the target.
-                for (const selected of planned) {
-                  const actual = value((await soap(selected.origin, 'RenderingControl', 'GetVolume', args)).CurrentVolume);
-                  if (!/^\d+$/.test(actual) || Number(actual) !== next) throw new AppError('sonosFailed');
-                }
-              }
-            } else {
-              if (typeof body.mute !== 'boolean') throw new AppError('invalidCommand', 400);
-              for (const selected of targets) {
-                const initial = value((await soap(selected.origin, 'RenderingControl', 'GetMute', args)).CurrentMute);
-                if (!['0', '1'].includes(initial)) throw new AppError('sonosFailed');
-              }
-              for (const selected of targets) await soap(selected.origin, 'RenderingControl', 'SetMute', { ...args, DesiredMute: Number(body.mute) }, true);
-              for (const selected of targets) {
-                const actual = value((await soap(selected.origin, 'RenderingControl', 'GetMute', args)).CurrentMute);
-                if (actual !== String(Number(body.mute))) throw new AppError('sonosFailed');
-              }
+            const grouped = targets.length > 1;
+            const volume = body.action === 'volume';
+            const device = grouped ? coordinator : room;
+            const service = grouped ? 'GroupRenderingControl' : 'RenderingControl';
+            const field = volume ? 'Volume' : 'Mute';
+            const action = grouped ? `Group${field}` : field;
+            const parameters = grouped ? instance : args;
+            const readValue = async () => {
+              const reply = await soap(device.origin, service, `Get${action}`, parameters);
+              const reading = value(reply[`Current${field}`]);
+              return volume ? volumeValue(reading) : ['0', '1'].includes(reading) ? Number(reading) : null;
+            };
+            if (volume ? ![2, -2].includes(body.delta) : typeof body.mute !== 'boolean') throw new AppError('invalidCommand', 400);
+            const current = await readValue();
+            if (current === null) throw new AppError('sonosFailed');
+            const desired = volume ? Math.max(0, Math.min(100, current + body.delta)) : Number(body.mute);
+            if (desired !== current || !grouped) {
+              await soap(device.origin, service, `Set${action}`, { ...parameters, [`Desired${field}`]: desired }, true);
+              if ((grouped || !volume) && await readValue() !== desired) throw new AppError('sonosFailed');
             }
           } else {
             const current = await snapshot(inventory, room.id);
@@ -405,15 +397,17 @@ export function createSonosService(config, fetcher = fetch, clock = Date.now, pa
         if (playing) { chosen = playing; player = await snapshot(inventory, chosen.id); }
       }
       if (!roomId) autoRoom = chosen.id;
-      player = { ...player, volumeValues: [] };
-      const mutes = [];
-      for (const selected of volumeRooms(inventory.rooms, chosen, combined)) {
-        const raw = selected.id === chosen.id ? String(player.volume ?? '') : value((await soap(selected.origin, 'RenderingControl', 'GetVolume', { ...instance, Channel: 'Master' })).CurrentVolume);
-        player.volumeValues.push({ id: selected.id, value: /^\d+$/.test(raw) && Number(raw) <= 100 ? Number(raw) : null });
-        const mute = selected.id === chosen.id ? player.mute === null ? '' : String(Number(player.mute)) : value((await soap(selected.origin, 'RenderingControl', 'GetMute', { ...instance, Channel: 'Master' })).CurrentMute);
-        mutes.push(['0', '1'].includes(mute) ? mute === '1' : null);
+      player = { ...player, groupVolume: null };
+      if (volumeRooms(inventory.rooms, chosen, combined).length > 1) {
+        const { coordinator } = target(inventory, chosen.id);
+        const groupVolume = await soap(coordinator.origin, 'GroupRenderingControl', 'GetGroupVolume', instance).catch(() => ({}));
+        const groupMute = await soap(coordinator.origin, 'GroupRenderingControl', 'GetGroupMute', instance).catch(() => ({}));
+        player.groupVolume = volumeValue(value(groupVolume.CurrentVolume));
+        const mute = value(groupMute.CurrentMute);
+        player.mute = ['0', '1'].includes(mute) ? mute === '1' : null;
+      } else {
+        player.groupVolume = player.volume;
       }
-      player.mute = mutes.includes(null) ? null : mutes.every(Boolean);
       let entries = [];
       if (withFavorites) { try { entries = publicFavorites(await browse(inventory, chosen.id)); } catch { favoritesAt = 0; } }
       let queue;

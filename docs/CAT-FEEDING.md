@@ -14,8 +14,9 @@ The accent at the left of the card is neutral until 17:00, orange from 17:00
 and red from 19:00 if the meal has not been marked as fed. From 18:00 the
 accent and button border alternate between bright and dim in sync, once
 per second, until check-off. The web respects the browser's reduced motion
-preference. To check off the meal, tap **Done**. The button is visible during the day and becomes active
-at 17:00. After check-off, the accent turns green and the card shows the
+preference. Until 17:00, the card shows **From 17:00**. When the evening
+meal can be checked off, the button reads **Done**. After check-off, the accent
+turns green and the card shows the
 local check-off time until midnight. The next calendar day starts unchecked
 with the other person assigned.
 

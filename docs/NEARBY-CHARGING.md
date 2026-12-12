@@ -8,8 +8,9 @@ web service and rebuild the firmware after changing the setting. Distances are
 straight-line distances.
 
 The Auto card next to the home battery shows **Mini** and **Volvo** advice on
-one line. The station line shows the address and energy rate of the cheapest
-confirmed free offer, with distance breaking ties. If the best stations differ,
+one line, followed by the home alternative and the cheapest confirmed free
+public offer. The card aligns both rates in cents per kWh. The public row shows
+the address, with distance breaking ties between equally priced offers. If the best stations differ,
 a shared recommendation points to the detail for both cars. Tap the card to see
 both session totals even when the charging action is visible.
 

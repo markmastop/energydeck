@@ -237,7 +237,7 @@ function renderNearbyCharging(currentPrice, plan, now) {
     const station = best?.name && Number.isFinite(best.energyRate) ? `${rate(best.energyRate)} · ${best.name}` : '';
     text(`nearby-charging-${vehicle}-summary`, `${label} · ${t('nearbyChargingProfileSummary').replace('{kwh}', new Intl.NumberFormat(language === 'nl' ? 'nl-NL' : 'en-GB', { maximumFractionDigits: 3 }).format(kwh))
       .replace('{now}', amount(homeRate * kwh)).replace('{later}', amount(laterRate * kwh)).replace('{public}', amount(best?.cost))}${station ? ` · ${station}` : ''}`);
-    return { label, best, cheaper, station };
+    return { label, best, cheaper, hasStation: Boolean(station) };
   });
   const [mini, volvo] = cars;
   const anyQuote = cars.some(car => car.best);
@@ -247,31 +247,41 @@ function renderNearbyCharging(currentPrice, plan, now) {
 
   let advice = 'Mini & Volvo';
   if (canCompare && mini.best && volvo.best && mini.cheaper === volvo.cheaper) {
-    advice += ` · ${t(publicCheaper ? 'evPublicCheaper' : 'evHomeShort')}`;
+    advice += ` > ${t(publicCheaper ? 'evPublicCheaper' : 'evHomeShort')}`;
   } else if (canCompare && anyQuote) {
-    advice = cars.map(car => `${car.label} ${car.best ? t(car.cheaper ? 'evPublicShort' : 'evHomeShort') : '—'}`).join(' · ');
+    advice = cars.map(car => `${car.label} ${car.best ? t(car.cheaper ? 'evPublicShort' : 'evHomeShort') : '—'}`).join(' / ');
   } else if (['occupied', 'none'].includes(availability) && Number.isFinite(homeAlternative)) {
-    advice += ` · ${t('evHomeShort')}`;
+    advice += ` > ${t('evHomeShort')}`;
   }
   text('ev-advice', advice);
   $('ev-advice').classList.toggle('charging-savings', publicCheaper);
 
-  let station;
+  const shortRate = value => `${format(value * 100, 1)} ct/kWh`;
+  let station, stationRate = '';
   if (availability !== 'available') {
     station = t({ occupied: 'evStationsOccupied', none: 'evNoStation' }[availability] ?? 'evAvailabilityUnknown');
-  } else if (mini.station && volvo.station &&
+  } else if (mini.hasStation && volvo.hasStation &&
              (mini.best.name !== volvo.best.name || mini.best.energyRate !== volvo.best.energyRate) &&
              mini.cheaper === volvo.cheaper) {
     station = t('evStationVaries');
   } else {
-    station = cars.find(car => car.cheaper && car.station)?.station || cars.find(car => car.station)?.station ||
-      t(nearbyCharging?.tariffStatus === 'loading' ? 'nearbyChargingLoadingRates' : 'evPublicRateUnknown');
+    const offer = (cars.find(car => car.cheaper && car.hasStation) || cars.find(car => car.hasStation))?.best;
+    if (offer) {
+      station = `${t('evPublicShort')}: ${offer.name}`;
+      stationRate = shortRate(offer.energyRate);
+    } else {
+      station = t(nearbyCharging?.tariffStatus === 'loading' ? 'nearbyChargingLoadingRates' : 'evPublicRateUnknown');
+    }
   }
   text('ev-station', station);
-  text('ev-home-alternative', Number.isFinite(homeAlternative)
-    ? t(waitAtHome ? 'evHomeLater' : 'evHomeNow').replace('{time}', waitAtHome ? time(future.from * 1000) : '')
-      .replace('{price}', rate(homeAlternative))
+  text('ev-station-rate', stationRate);
+  $('ev-station-rate').hidden = !stationRate;
+  const hasHomeRate = Number.isFinite(homeAlternative);
+  text('ev-home-alternative', hasHomeRate
+    ? waitAtHome ? t('evHomeLater').replace('{time}', time(future.from * 1000)) : t('evHomeNow')
     : t('evHomeUnknown'));
+  text('ev-home-rate', hasHomeRate ? shortRate(homeAlternative) : '');
+  $('ev-home-rate').hidden = !hasHomeRate;
   $('nearby-charging-icon').toggleAttribute('hidden', !publicCheaper);
   text('nearby-charging-note', t('nearbyChargingSessionNote').replace('{fee}', euro(nearbyCharging?.startFee ?? publicStartFee)));
   const stations = profiles?.mini?.stations ?? [];

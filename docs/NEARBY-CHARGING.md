@@ -7,12 +7,16 @@ The default is 200 metres. The supported range is 25–1000 metres. Restart the
 web service and rebuild the firmware after changing the setting. Distances are
 straight-line distances.
 
-The Auto card next to the home battery shows separate advice for **Mini** and
-**Volvo**. Each shows the address and energy rate of the cheapest confirmed
-free offer, with distance breaking ties. Tap the card to see both session
-totals for each nearby station. The web
-server refreshes availability on demand at most once per minute for all clients.
-NDW observations older than 24 hours are shown as unknown on both clients.
+The Auto card next to the home battery shows **Mini** and **Volvo** advice on
+one line. The station line shows the address and energy rate of the cheapest
+confirmed free offer, with distance breaking ties. If the best stations differ,
+a shared recommendation points to the detail for both cars. Tap the card to see
+both session totals even when the charging action is visible.
+
+The web server refreshes availability on demand at most once per minute for all
+clients. The card reports all nearby chargers occupied when every compatible
+Type 2 AC group reports zero available connectors. Unknown or outdated
+observations (24 hours or older) prevent that conclusion.
 
 The web server downloads the [NDW DOT-NL tariff file](https://docs.ndw.nu/data-uitwisseling/interface-beschrijvingen/dafne-api/dafne_api_consumer_pull/)
 on the first nearby charging request and at most once per 24 hours after a
@@ -27,19 +31,24 @@ trailing slash when building the firmware. Set the same
 `ENERGYDECK_CHARGING_DISPLAY_TOKEN` (64 hex characters) in the firmware build
 and the server environment. The display requests the protected
 `/api/display/nearby-charging?schema=2` endpoint. The response includes up to
-five nearby locations per page and both vehicle prices. The display can show
-availability while the server is downloading tariffs. It never downloads the
-national file. Deploy a webserver version that supports schema 2 to provide
-prices to the updated firmware.
+five nearby locations per page, both vehicle prices and aggregate availability.
+The display can show availability while the server is downloading tariffs. It
+never downloads the national file. A broker with aggregate availability is
+required for the occupied message on the display.
 
 ## What the comparison shows
 
 The Auto card and green arrow recommend a public charger when a free Type 2
 AC connector has a confirmed quote below both the current home tariff and the
-cheapest future home window when that window is known. If a future home window
-is cheaper than charging now and no confirmed public offer beats it, the card
-shows when to charge at home. Live charging status takes priority. The station
-list shows the available offers and their estimated total session costs.
+cheapest future home window when that window is known. The home alternative
+is always shown when a home rate is available. If a future window is cheaper
+than the current rate, the card shows its start time and average rate. This is
+advice for charging at home.
+
+When Homey reports a connected car and a charging Flow is configured, the
+card can request or stop a charging override. It waits for the measured
+charging state to change before updating the action. In other cases the card
+shows a shortcut to nearby chargers.
 
 The comparison uses full sessions of **39.5 kWh** for Mini and **18 kWh** for
 Volvo by default. Change these via `ENERGYDECK_EV_MINI_CAPACITY_KWH` and

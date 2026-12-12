@@ -11,6 +11,9 @@ globals:
   - id: nearby_charging_best_streets
     type: std::array<std::string, 2>
     initial_value: 'std::array<std::string, 2>{}'
+  - id: nearby_charging_availability
+    type: std::string
+    initial_value: '""'
   - id: nearby_charging_fetched
     type: uint32_t
     initial_value: '0'
@@ -28,8 +31,8 @@ interval:
     then:
       - if:
           condition:
-            lambda: return !id(charger_is_charging) && ((!id(detail_page_open) && !id(music_page_open)) ||
-                (id(detail_page_open) == 1 && !lv_obj_has_flag(id(nearby_charging_panel), LV_OBJ_FLAG_HIDDEN)));
+            lambda: return (!id(detail_page_open) && !id(music_page_open)) ||
+                (id(detail_page_open) == 1 && !lv_obj_has_flag(id(nearby_charging_panel), LV_OBJ_FLAG_HIDDEN));
           then:
             - script.execute: refresh_nearby_charging
   - interval: 1s
@@ -81,8 +84,10 @@ script:
           };
           const bool can_force = id(energy_state).connected.valid(millis()) && id(energy_state).connected.value > 0 &&
               std::string("${homey_charge_flow_id}") != "none" && std::string("${homey_charge_flow_id}") != "";
-          visible(id(force_charge_button), can_force &&
-              (lv_obj_has_flag(id(force_charge_button), LV_OBJ_FLAG_CLICKABLE) || id(charge_pending)));
+          const bool show_force = can_force &&
+              (lv_obj_has_flag(id(force_charge_button), LV_OBJ_FLAG_CLICKABLE) || id(charge_pending));
+          visible(id(force_charge_button), show_force);
+          visible(id(ev_nearby_link), !show_force);
           auto amount = [](char *output, size_t size, float value, const char *format = "%.2f") {
             if (!std::isfinite(value)) { snprintf(output, size, "--"); return; }
             snprintf(output, size, format, value);
@@ -90,56 +95,87 @@ script:
               if (*ch == '.') *ch = "${nearby_charging_decimal}"[0];
           };
           const auto &kwh = id(nearby_charging_capacities);
-          lv_obj_t *labels[] = {id(ev_mini_advice), id(ev_volvo_advice)};
-          lv_obj_t *locations[] = {id(ev_mini_station), id(ev_volvo_station)};
           lv_obj_t *detail_locations[] = {id(nearby_charging_mini_location), id(nearby_charging_volvo_location)};
           const char *cars[] = {"Mini", "Volvo"};
           char rows[2][118]{};
-          bool public_cheaper = false;
+          const bool wait_at_home = std::isfinite(later_rate) &&
+              (!std::isfinite(home_rate) || later_rate < home_rate);
+          const float home_alternative = wait_at_home ? later_rate : home_rate;
+          const auto &streets = id(nearby_charging_best_streets);
+          const auto &rates = id(nearby_charging_best_rates);
+          bool quoted[2]{}, cheaper[2]{}, located[2]{};
           for (size_t i = 0; i < 2; ++i) {
             const float home = home_rate * kwh[i], later = later_rate * kwh[i];
             const float external = fresh ? id(nearby_charging_best_costs)[i] : NAN;
-            const float baseline = std::isfinite(later) ? std::min(home, later) : home;
-            const float saving = std::round((baseline - external) * 100) / 100;
-            const bool cheaper = saving > 0;
-            public_cheaper |= cheaper;
-            set_style_text_color(labels[i], lv_color_hex(cheaper ? 0x62D98A : 0xEEF6F0), LV_PART_MAIN);
-            char total[16], current[16], future[16], capacity[16], delta[16];
+            quoted[i] = std::isfinite(external);
+            cheaper[i] = std::isfinite(home_rate) && std::round((home_alternative * kwh[i] - external) * 100) > 0;
+            located[i] = quoted[i] && !streets[i].empty() && std::isfinite(rates[i]);
+            char total[16], current[16], future[16], capacity[16];
             amount(total, sizeof(total), external);
             amount(current, sizeof(current), home);
             amount(future, sizeof(future), later);
             amount(capacity, sizeof(capacity), kwh[i], "%.4g");
-            amount(delta, sizeof(delta), saving);
-            if (cheaper) {
-              set_text_fmt(labels[i], "${nearby_charging_short_saving}", cars[i], delta);
-            } else if (!std::isfinite(external)) {
-              const char *status = id(nearby_charging_loading_prices) ? "${nearby_charging_loading_prices}" :
-                  "${nearby_charging_no_quote}";
-              set_text_fmt(labels[i], "%s | %s", cars[i], status);
-            } else if (!std::isfinite(home)) {
-              set_text_fmt(labels[i], "${nearby_charging_short_public}", cars[i], total);
-            } else if (later < home) {
-              const auto start = ESPTime::from_epoch_local(best_window->from);
-              set_text_fmt(labels[i], "${nearby_charging_short_wait}", cars[i], start.hour, start.minute);
-            } else {
-              set_text_fmt(labels[i], "${nearby_charging_short_home}", cars[i], current);
-            }
-            const auto &street = id(nearby_charging_best_streets)[i];
-            const float energy_rate = id(nearby_charging_best_rates)[i];
-            if (fresh && !street.empty() && std::isfinite(external) && std::isfinite(energy_rate)) {
+            if (located[i]) {
               char rate[16];
-              amount(rate, sizeof(rate), energy_rate, "%.3f");
-              set_text_fmt(locations[i], "EUR %s/kWh | %s", rate, street.c_str());
-              set_text_fmt(detail_locations[i], "%s | EUR %s/kWh | %s", cars[i], rate, street.c_str());
+              amount(rate, sizeof(rate), rates[i], "%.3f");
+              set_text_fmt(detail_locations[i], "%s | EUR %s/kWh | %s", cars[i], rate, streets[i].c_str());
             } else {
-              set_text(locations[i], "");
               set_text(detail_locations[i], "");
             }
             snprintf(rows[i], sizeof(rows[i]), "%s %s kWh | %s %s | %s %s | %s %s",
                      cars[i], capacity, "${nearby_charging_home_now}", current,
                      "${nearby_charging_home_later}", future, "${nearby_charging_street}", total);
           }
+          const auto &availability = id(nearby_charging_availability);
+          // Earlier brokers omit aggregate availability but still return usable free quotes.
+          const bool occupied = fresh && availability == "occupied";
+          const bool none = fresh && availability == "none";
+          const bool available = fresh && (availability == "available" ||
+              (availability.empty() && (quoted[0] || quoted[1])));
+          const bool public_cheaper = cheaper[0] || cheaper[1];
+          const bool can_compare = std::isfinite(home_rate) && available;
+          if (can_compare && quoted[0] && quoted[1] && cheaper[0] == cheaper[1]) {
+            set_text_fmt(id(ev_advice), "Mini & Volvo | %s",
+                         cheaper[0] ? "${ev_public_cheaper}" : "${nearby_charging_home_now_short}");
+          } else if (can_compare && (quoted[0] || quoted[1])) {
+            const char *choices[2]{};
+            for (size_t i = 0; i < 2; ++i)
+              choices[i] = !quoted[i] ? "—" : cheaper[i] ? "${ev_public_short}" : "${nearby_charging_home_now_short}";
+            set_text_fmt(id(ev_advice), "Mini %s | Volvo %s", choices[0], choices[1]);
+          } else if ((occupied || none) && std::isfinite(home_alternative)) {
+            set_text_fmt(id(ev_advice), "Mini & Volvo | %s", "${nearby_charging_home_now_short}");
+          } else {
+            set_text(id(ev_advice), "Mini & Volvo");
+          }
+          set_style_text_color(id(ev_advice), lv_color_hex(public_cheaper ? 0x62D98A : 0xEEF6F0), LV_PART_MAIN);
           visible(id(nearby_charging_icon)->obj, public_cheaper);
+          if (occupied || none || !available) {
+            set_text(id(ev_station), occupied ? "${ev_stations_occupied}" : none ? "${ev_no_station}" :
+                "${ev_availability_unknown}");
+          } else if (located[0] && located[1] && (streets[0] != streets[1] || rates[0] != rates[1]) &&
+                     cheaper[0] == cheaper[1]) {
+            set_text(id(ev_station), "${ev_station_varies}");
+          } else if (located[0] || located[1]) {
+            const size_t station = located[1] && (!located[0] || (!cheaper[0] && cheaper[1])) ? 1 : 0;
+            char rate[16];
+            amount(rate, sizeof(rate), rates[station], "%.3f");
+            set_text_fmt(id(ev_station), "EUR %s/kWh | %s", rate, streets[station].c_str());
+          } else {
+            set_text(id(ev_station), id(nearby_charging_loading_prices) ? "${nearby_charging_loading_prices}" :
+                "${ev_public_rate_unknown}");
+          }
+          if (std::isfinite(home_alternative)) {
+            char rate[16];
+            amount(rate, sizeof(rate), home_alternative, "%.3f");
+            if (wait_at_home) {
+              const auto start = ESPTime::from_epoch_local(best_window->from);
+              set_text_fmt(id(ev_home_alternative), "${ev_home_later}", start.hour, start.minute, rate);
+            } else {
+              set_text_fmt(id(ev_home_alternative), "${ev_home_now}", rate);
+            }
+          } else {
+            set_text(id(ev_home_alternative), "${ev_home_unknown}");
+          }
           if (fetched && !fresh) {
             id(nearby_charging_fetched) = 0;
             id(nearby_charging_loading_prices) = false;
@@ -226,6 +262,7 @@ script:
                         id(nearby_charging_fetched) = millis();
                         id(nearby_charging_page) = page;
                         id(nearby_charging_capacities) = capacities;
+                        id(nearby_charging_availability) = root["availability"] | "";
                         id(nearby_charging_best_costs) = best;
                         id(nearby_charging_best_rates) = rates;
                         id(nearby_charging_best_streets) = std::move(streets);

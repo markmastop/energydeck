@@ -463,11 +463,12 @@ export function initializeDetails({ api, t, format, time, svgNode, onUnauthorize
     if (charger.fault || charger.connected === false) chargeUntil = 0;
     const pending = chargeUntil > Date.now();
     const available = charger.canStart && charger.connected === true && typeof charger.charging === 'boolean' && charger.fault === false;
-    $('charge-button').hidden = !available && !pending;
+    $('charge-button').hidden = !available && !pending && !chargeBusy;
+    $('nearby-charging-link').hidden = !$('charge-button').hidden;
     $('charge-button').disabled = chargeBusy || pending || !available;
     $('charge-button').classList.toggle('charge-stop', charger.charging === true);
-    text('charge-button', t(charger.charging ? 'stopCharge' : 'startCharge'));
-    text('charge-message', pending ? t('chargePending') : !charger.canStart ? t('chargeUnconfigured') : chargeMessage);
+    text('charge-button', t(available && !pending && !chargeBusy ? (charger.charging ? 'stopCharge' : 'startCharge') : 'chargePending'));
+    text('charge-message', chargeBusy || pending ? '' : chargeMessage);
   }
   $('charge-button').addEventListener('click', () => {
     chargeTarget = !dashboard.charger.charging;

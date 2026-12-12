@@ -53,6 +53,7 @@ test('chooses the cheapest confirmed free connector and keeps other in-radius st
   }, () => clock);
   const result = await load();
   assert.equal(result.radius, 200);
+  assert.equal(result.availability, 'available');
   assert.deepEqual(result.best, { name: 'cheaper', distance: 50, free: 2, cost: 7.26, energyRate: 0.363 });
   assert.equal(result.profiles.mini.sessionKwh, 39.5);
   assert.equal(result.profiles.mini.best.cost, 15.09);
@@ -75,6 +76,29 @@ test('chooses the cheapest confirmed free connector and keeps other in-radius st
   clock = now + 86400000;
   await load();
   assert.equal(requests, 5, 'the next day also refreshes tariffs');
+});
+
+test('only reports occupied when every compatible connector has a fresh zero count', async () => {
+  const full = point('occupied', 20, { available: 0 });
+  const dc = { connector_type: 'IEC_62196_T2_COMBO', power_type: 'DC', available: 1 };
+  full.properties.availabilities.push(dc);
+  const stale = point('stale', 40, { available: 0, updated: now - 86400000 });
+  const unknown = point('unknown count', 50);
+  delete unknown.properties.availabilities[0].available;
+  const dcOnly = point('DC only', 60);
+  dcOnly.properties.availabilities = [dc];
+  const check = async features => {
+    const load = createNearbyCharging({ latitude: 52, longitude: 5 },
+      async () => Response.json({ features }), () => now);
+    return load();
+  };
+  const occupied = await check([full, dcOnly]);
+  assert.equal(occupied.availability, 'occupied');
+  assert.equal(occupied.stations[0].status, 'occupied');
+  assert.equal(occupied.profiles.mini.best, null);
+  assert.equal((await check([full, stale])).availability, 'unknown');
+  assert.equal((await check([full, unknown])).availability, 'unknown');
+  assert.equal((await check([dcOnly])).availability, 'none');
 });
 
 test('prefers the closest free station when the cheapest totals tie', async () => {
@@ -173,7 +197,7 @@ test('device token grants access to the paginated charging read only', async t =
   const options = [];
   const server = createApp(config, { nearbyCharging: async option => {
     options.push(option);
-    return { radius: config.chargingRadius, stations, status: 'ok', profiles, tariffStatus: 'matched' };
+    return { radius: config.chargingRadius, stations, status: 'ok', profiles, tariffStatus: 'matched', availability: 'available' };
   } });
   t.after(() => server.close());
   await new Promise((resolve, reject) => server.listen(0, '127.0.0.1', resolve).once('error', reject));
@@ -198,6 +222,7 @@ test('device token grants access to the paginated charging read only', async t =
     volvo: { sessionKwh: 18, best: 7.28, bestStation },
   });
   assert.equal(data.tariffStatus, 'matched');
+  assert.equal(data.availability, 'available');
   assert.equal(data.stations.length, 2);
   assert.deepEqual(data.stations[0], { name: 'Station', distance: 10, quotes: {
     mini: { cost: 15.09, confirmed: true, regular: true }, volvo: { cost: 7.28, confirmed: true, regular: true },

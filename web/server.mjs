@@ -139,7 +139,7 @@ export function createApp(config, { service = createDataService(config), extras 
           return reply(res, 200, { schema: 1, temperature3h, sunshine, updatedAt });
         }
         const compact = url.searchParams.get('schema') === '2';
-        const { stations, profiles, startFee, tariffStatus, ...summary } = await nearbyCharging({ waitForTariffs: !compact });
+        const { stations, profiles, startFee, tariffStatus, availability, ...summary } = await nearbyCharging({ waitForTariffs: !compact });
         const pages = Math.max(1, Math.ceil(stations.length / 5));
         const requested = Number(url.searchParams.get('page'));
         const page = Number.isSafeInteger(requested) ? Math.max(0, Math.min(requested, pages - 1)) : 0;
@@ -152,7 +152,7 @@ export function createApp(config, { service = createDataService(config), extras 
             bestStation: best ? { name: best.name, distance: best.distance, energyRate: best.energyRate } : null,
           }]));
         return reply(res, 200, {
-          schema: 2, status: summary.status, radius: summary.radius, page, pages, tariffStatus,
+          schema: 2, status: summary.status, radius: summary.radius, page, pages, tariffStatus, availability,
           profiles: vehicleSummaries,
           stations: visible.map(({ name, status, distance }, i) => ({
             name, status, distance,

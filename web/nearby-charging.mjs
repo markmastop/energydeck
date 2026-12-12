@@ -169,27 +169,32 @@ export function createNearbyCharging(config, fetcher = fetch, clock = Date.now) 
     if (config.demo || !Number.isFinite(latitude) || !Number.isFinite(longitude) ||
         Math.abs(latitude) >= 89 || Math.abs(longitude) > 180) return { ...base, status: 'unconfigured' };
     try {
-      const nearby = await loadLocations();
-      const keys = new Set(nearby.flatMap(({ properties: p }) =>
-        (p.availabilities ?? []).flatMap(group => (group.tariff_ids ?? []).map(id => tariffKey(p.cpo_id, id)))));
+      const locations = await loadLocations();
+      const now = clock();
+      const nearby = locations.map(({ properties, ...location }) => {
+        const groups = (properties.availabilities ?? []).filter(group =>
+          group.connector_type === 'IEC_62196_T2' && ['AC1', 'AC2', 'AC3'].includes(group.power_type));
+        const statusAge = now - Date.parse(properties.last_updated);
+        const statusKnown = statusAge >= 0 && statusAge < daily;
+        // An open flag can be false even with free connectors. Use fresh counts
+        // for the compatible AC groups, so unrelated connectors do not mask occupancy.
+        const status = !statusKnown ? 'unknown' : groups.some(group => group.available > 0) ? 'available' :
+          groups.length && groups.every(group => group.available === 0) ? 'occupied' : 'unknown';
+        return { ...location, properties, groups, status };
+      });
+      const compatible = nearby.filter(location => location.groups.length > 0);
+      const availability = !compatible.length ? 'none' :
+        compatible.some(location => location.status === 'available') ? 'available' :
+        compatible.every(location => location.status === 'occupied') ? 'occupied' : 'unknown';
+      const keys = new Set(compatible.flatMap(({ properties, groups }) =>
+        groups.flatMap(group => (group.tariff_ids ?? []).map(id => tariffKey(properties.cpo_id, id)))));
       await cacheReady;
       const refresh = refreshTariffs(keys);
       if (waitForTariffs) await refresh;
-      const now = clock();
       function compareStations(session) {
-        const stations = nearby.map(({ id, properties: p, distance }) => {
-          const groups = p.availabilities ?? [];
-          const statusAge = now - Date.parse(p.last_updated);
-          // Some operators are refreshed by NDW only once a day.
-          const statusKnown = statusAge >= 0 && statusAge < 86400000;
-          const available = groups.some(group => group.available > 0);
-          // DOT-NL can report open=false even for street chargers with free connectors.
-          // Use the reported connector count for availability, keeping the age check.
-          const status = !statusKnown ? 'unknown' : available ? 'available' :
-            groups.length && groups.every(group => group.available === 0) ? 'occupied' : 'unknown';
+        const stations = nearby.map(({ id, properties: p, distance, groups, status }) => {
           const quotes = [], availableQuotes = [];
           for (const group of groups) {
-            if (group.connector_type !== 'IEC_62196_T2' || !['AC1', 'AC2', 'AC3'].includes(group.power_type)) continue;
             const groupQuotes = [];
             for (const id of group.tariff_ids ?? []) {
               const tariff = clock() < expires ? tariffCache.get(tariffKey(p.cpo_id, id)) : null;
@@ -224,7 +229,7 @@ export function createNearbyCharging(config, fetcher = fetch, clock = Date.now) 
       const tariffStatus = [...tariffCache.keys()].some(key => keys.has(key)) && clock() < expires ? 'matched' :
         !waitForTariffs && keys.size && now >= nextTariffCheck ? 'loading' :
         tariffUnavailable ? 'unavailable' : 'unmatched';
-      return { ...base, status: 'ok', ...compareStations(legacySession), profiles, tariffStatus };
+      return { ...base, status: 'ok', ...compareStations(legacySession), profiles, tariffStatus, availability };
     } catch {
       return { ...base, status: 'unavailable' };
     }

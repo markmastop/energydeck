@@ -385,8 +385,8 @@ dialog p { font-size: 14px; line-height: 1.6; color: var(--muted); }
 .charger-advice { display: grid; gap: .3rem; padding: .45rem 0; color: inherit; background: transparent; border: 0; text-align: left; }
 .charger-advice:hover { background: transparent; }
 .charger-advice:focus-visible { outline: 2px solid #62d98a; }
-.charger-advice-row { display: flex; justify-content: space-between; gap: .5rem; }
 .charging-savings { color: #62d98a; }
+.charger-advice > * { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .charger-advice .muted { font-size: .75rem; }
 .display-status-icons #nearby-charging-icon { color: #62d98a; width: 15px; height: 15px; flex: 0 0 15px; }
 #nearby-charging-list { list-style: none; padding: 0; margin: 0; }

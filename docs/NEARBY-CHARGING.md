@@ -40,12 +40,19 @@ required for the occupied message on the display.
 
 ## What the comparison shows
 
-The Auto card and green arrow recommend a public charger when a free Type 2
-AC connector has a confirmed quote below both the current home tariff and the
-cheapest future home window when that window is known. The home alternative
-is always shown when a home rate is available. If a future window is cheaper
-than the current rate, the card shows its start time and average rate. This is
-advice for charging at home.
+The Auto card recommends a public charger when a free Type 2 AC connector
+has a confirmed quote below the estimated home cost. The Mini home estimate
+uses the configured capacity and a constant charging rate of **11 kW** by
+default (set `ENERGYDECK_EV_MINI_HOME_KW` in the display build and web
+environment to change it). It compares charging now with a continuous charge
+starting at each published future quarter-hour. The estimate weights each
+all-in quarter-hour price by the energy delivered in that quarter, including
+partial quarters at the start and end. A session must fit entirely inside
+published prices. The card shows the Mini's cheapest home start and average
+rate. This is price advice and does not change the charger schedule.
+
+The Volvo comparison continues to use the current rate and the mean of the
+cheapest six-hour window from the EV plan.
 
 The charging button stays at the bottom of the card. With no car plugged in,
 it shows **Not connected**. With a connected car and a configured Homey Flow,
@@ -60,9 +67,7 @@ state of charge. The public quote uses `ENERGYDECK_PUBLIC_START_FEE_EUR`
 (**€0.75** by default) in place of any operator flat fee for these profiles.
 The legacy 20 kWh API quote keeps the operator tariff for existing consumers.
 
-Home now uses the current quarter-hour rate. Home later uses the mean rate of
-the cheapest future six-hour window from the EV plan. Public estimates use
-regular operator or ad hoc tariffs. The web includes supported time costs and
+Public estimates use regular operator or ad hoc tariffs. The web includes supported time costs and
 billing increments, using up to 11 kW AC subject to the connector's limit.
 The same server-calculated pricing is used for both clients. A simple tariff
 with an unspecified type or VAT is labelled as an estimate. The server uses the

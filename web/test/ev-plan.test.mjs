@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {priceDayBounds} from '../public/charts.js';
-import {evChargingPlan,evChargingState,EvChargingActivity} from '../public/ev-plan.js';
+import {evChargingPlan,evChargingState,EvChargingActivity,homeChargingSession} from '../public/ev-plan.js';
 const day=(date,price=30)=>({date,values:Array(priceDayBounds(date).count).fill(price)});
 const hour=at=>Number(new Intl.DateTimeFormat('en-GB',{timeZone:'Europe/Amsterdam',hour:'2-digit',hourCycle:'h23'}).format(new Date(at*1000)));
 
@@ -87,4 +87,27 @@ test('observed charging overrides price advice without inventing history or futu
  assert.equal(new EvChargingActivity().state(plan,slot,car,now),'wait');
  activity.observe(null,now+201*900,now+201*900);
  assert.equal(activity.quarters.size,0);
+});
+
+test('a full Mini session weights the first and final partial quarters', () => {
+  const slots = [40, ...Array(14).fill(20), 60, 30].map((price, i) => ({
+    from: i * 900, until: (i + 1) * 900, price,
+  }));
+  const choices = homeChargingSession(slots, 450, 39.5, 11);
+  const closeTo = (actual, expected) => assert.ok(Math.abs(actual - expected) < 1e-8);
+  assert.equal(choices.now.start, 450);
+  closeTo(choices.now.rate, (40 * 1.375 + 20 * 38.125) / 39.5);
+  assert.equal(choices.later.start, 900);
+  closeTo(choices.later.rate, (20 * 38.5 + 60 * 1) / 39.5);
+});
+
+test('a Mini session cannot cross a missing quarter or the end of published prices', () => {
+  const slots = Array.from({ length: 16 }, (_, i) => ({
+    from: i * 900, until: (i + 1) * 900, price: 20,
+  }));
+  assert.deepEqual(homeChargingSession(slots.filter(slot => slot.from !== 7200), 0, 39.5, 11), {
+    now: null, later: null,
+  });
+  assert.equal(homeChargingSession(slots.slice(0, 14), 0, 39.5, 11).now, null);
+  assert.equal(homeChargingSession(slots, 0, 39.5, 11).later.start, 900);
 });

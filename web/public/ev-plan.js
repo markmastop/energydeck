@@ -29,6 +29,31 @@ export function evChargingPlan(days) {
   return {slots,windows};
 }
 
+export function homeChargingSession(slots, now, kwh, kw) {
+  const result = { now: null, later: null };
+  if (![now, kwh, kw].every(Number.isFinite) || kwh <= 0 || kw <= 0) return result;
+  const duration = kwh * 3600 / kw;
+  for (const [index, first] of slots.entries()) {
+    const start = Math.max(now, first.from);
+    if (start >= first.until) continue;
+    let remaining = duration;
+    let weightedPrice = 0;
+    for (let i = index; i < slots.length && remaining > 0; i++) {
+      const slot = slots[i];
+      if (slot.from !== first.from + (i - index) * 900 || !Number.isFinite(slot.price)) break;
+      // A partial first or last quarter contributes only its charging time.
+      const seconds = Math.min(remaining, slot.until - Math.max(start, slot.from));
+      weightedPrice += slot.price * seconds;
+      remaining -= seconds;
+    }
+    if (remaining > 0) continue;
+    const rate = weightedPrice / duration;
+    if (start === now) result.now = { start, rate };
+    else if (!result.later || rate < result.later.rate - 1e-5) result.later = { start, rate };
+  }
+  return result;
+}
+
 export function evChargingState(plan,now=Date.now()/1000) {
   const current=plan.slots.find(q=>q.from<=now&&q.until>now);
   if(!current)return {state:'unknown',window:null};

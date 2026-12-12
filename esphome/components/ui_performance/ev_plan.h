@@ -42,6 +42,36 @@ struct EvChargingPlan {
       if(cost<windows[at].cost)windows[at]={slots[i].from,slots[i+QUARTERS-1].from+900,slots[i].key,cost};
     }
   }
+  struct Session {
+    int64_t start{0};
+    float rate{NAN};
+  };
+  struct SessionChoices { Session now, later; };
+  SessionChoices session_choices(int64_t now, float kwh, float kw) const {
+    SessionChoices result{};
+    if (now <= 0 || !std::isfinite(kwh) || !std::isfinite(kw) || kwh <= 0 || kw <= 0) return result;
+    const double duration = double(kwh) * 3600 / kw;
+    for (size_t i = 0; i < count; ++i) {
+      const auto start = std::max(now, slots[i].from);
+      if (start >= slots[i].from + 900) continue;
+      double remaining = duration;
+      double weighted_price = 0;
+      for (size_t j = i; j < count && remaining > 0; ++j) {
+        const auto &slot = slots[j];
+        if (slot.from != slots[i].from + int64_t(j - i) * 900 || !std::isfinite(slot.price)) break;
+        // Only the part of the quarter with charging counts, including the final partial quarter.
+        const double seconds = std::min<double>(remaining, slot.from + 900 - std::max(start, slot.from));
+        weighted_price += slot.price * seconds;
+        remaining -= seconds;
+      }
+      if (remaining > 0) continue;
+      const float rate = weighted_price / duration;
+      if (start == now) result.now = {start, rate};
+      else if (!std::isfinite(result.later.rate) || rate < result.later.rate - 1e-7f)
+        result.later = {start, rate};
+    }
+    return result;
+  }
   bool allowed(int64_t from,int64_t until) const {
     for(size_t i=0;i<window_count;++i)if(windows[i].from<=from && windows[i].until>=until)return true;
     return false;

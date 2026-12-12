@@ -38,13 +38,16 @@ export function configuration(env = process.env) {
     mini: chargingCapacity('ENERGYDECK_EV_MINI_CAPACITY_KWH', chargingProfiles.mini.kwh),
     volvo: chargingCapacity('ENERGYDECK_EV_VOLVO_CAPACITY_KWH', chargingProfiles.volvo.kwh),
   };
+  const miniHomeKw = number('ENERGYDECK_EV_MINI_HOME_KW', chargingProfiles.mini.homeKw);
+  if (miniHomeKw <= 0 || miniHomeKw > 22)
+    throw new Error('ENERGYDECK_EV_MINI_HOME_KW must be positive and at most 22 kW');
   const chargingStartFee = number('ENERGYDECK_PUBLIC_START_FEE_EUR', publicStartFee);
   if (chargingStartFee < 0) throw new Error('ENERGYDECK_PUBLIC_START_FEE_EUR must be non-negative');
   const chargingDisplayToken = env.ENERGYDECK_CHARGING_DISPLAY_TOKEN?.trim() || '';
   if (chargingDisplayToken && !/^[a-f0-9]{64}$/i.test(chargingDisplayToken))
     throw new Error('ENERGYDECK_CHARGING_DISPLAY_TOKEN must contain 64 hexadecimal characters');
   return {
-    chargingRadius, chargingKwh, chargingStartFee, chargingDisplayToken,
+    chargingRadius, chargingKwh, miniHomeKw, chargingStartFee, chargingDisplayToken,
     chargingCacheFile: env.ENERGYDECK_CHARGING_CACHE_FILE?.trim() || null, accessCode, address, origin, secureCookie,
     token: env.HOMEY_TOKEN || '',
     demo: env.ENERGYDECK_WEB_DEMO === 'true',
@@ -150,6 +153,7 @@ export function normalize(devices, rooms, bridge, config, now = new Date(), plan
       power: metric(battery, 'measure_power.battery') ?? metric(battery, 'measure_power'),
       plan: batteryPlan(plan, now),
     },
+    miniHomeKw: config.miniHomeKw,
     charger: { ...chargerState(charger), canStart: !!config.chargeFlow && config.chargeFlow !== 'none' },
     gas: { today: metric(gas, 'meter_m3_this_day'), rate: metric(grid, 'measure_gas'),
       yesterday: metric(gas, 'meter_m3_last_day'), month: metric(gas, 'meter_m3_this_month'), year: metric(gas, 'meter_m3_this_year') },

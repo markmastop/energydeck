@@ -60,7 +60,7 @@ script:
           const auto now = id(energydeck_time).now();
           const auto &prices = id(battery_detail_prices);
           const int q = prices.quarter(now.timestamp);
-          const float home_rate = now.is_valid() && prices.start <= now.timestamp && q >= 0 && q < prices.count
+          const float volvo_now_rate = now.is_valid() && prices.start <= now.timestamp && q >= 0 && q < prices.count
               ? prices.values[q] / 100.0f : NAN;
           const energydeck::EvChargingPlan::Window *best_window = nullptr;
           const auto &plan = id(ev_charging_plan);
@@ -69,12 +69,23 @@ script:
             if (window.from > now.timestamp && (!best_window || window.cost < best_window->cost))
               best_window = &window;
           }
-          float later_rate = NAN;
-          if (best_window) {
-            // The EV plan sums market EUR/kWh over its 24 quarters.
-            const float average = best_window->cost / energydeck::EvChargingPlan::QUARTERS;
-            later_rate = (average + static_cast<float>(${energy_tax_ex_vat_ct}) / 100.0f) *
+          const auto all_in = [](float market) {
+            return (market + static_cast<float>(${energy_tax_ex_vat_ct}) / 100.0f) *
                 (1 + static_cast<float>(${vat_percent}) / 100.0f) + static_cast<float>(${supplier_fee_incl_vat_ct}) / 100.0f;
+          };
+          const auto &kwh = id(nearby_charging_capacities);
+          const auto mini = now.is_valid() ? plan.session_choices(now.timestamp, kwh[0], static_cast<float>(${ev_mini_home_kw}))
+              : energydeck::EvChargingPlan::SessionChoices{};
+          const float home_now[] = {all_in(mini.now.rate), volvo_now_rate};
+          const float home_later[] = {all_in(mini.later.rate),
+              best_window ? all_in(best_window->cost / energydeck::EvChargingPlan::QUARTERS) : NAN};
+          float home_best[2]{};
+          bool wait_at_home[2]{};
+          for (size_t i = 0; i < 2; ++i) {
+            const float saving = (home_now[i] - home_later[i]) * kwh[i] * 100;
+            wait_at_home[i] = std::isfinite(home_later[i]) && (!std::isfinite(home_now[i]) ||
+                (i == 0 ? std::round(saving) > 0 : saving > 0));
+            home_best[i] = wait_at_home[i] ? home_later[i] : home_now[i];
           }
           const uint32_t fetched = id(nearby_charging_fetched);
           const bool fresh = fetched != 0 && millis() - fetched < 90000;
@@ -88,21 +99,18 @@ script:
             for (auto *ch = output; *ch; ++ch)
               if (*ch == '.') *ch = "${nearby_charging_decimal}"[0];
           };
-          const auto &kwh = id(nearby_charging_capacities);
           lv_obj_t *detail_locations[] = {id(nearby_charging_mini_location), id(nearby_charging_volvo_location)};
           const char *cars[] = {"Mini", "Volvo"};
           char rows[2][118]{};
-          const bool wait_at_home = std::isfinite(later_rate) &&
-              (!std::isfinite(home_rate) || later_rate < home_rate);
-          const float home_alternative = wait_at_home ? later_rate : home_rate;
           const auto &streets = id(nearby_charging_best_streets);
           const auto &rates = id(nearby_charging_best_rates);
-          bool quoted[2]{}, cheaper[2]{}, located[2]{};
+          bool quoted[2]{}, comparable[2]{}, cheaper[2]{}, located[2]{};
           for (size_t i = 0; i < 2; ++i) {
-            const float home = home_rate * kwh[i], later = later_rate * kwh[i];
+            const float home = home_now[i] * kwh[i], later = home_later[i] * kwh[i];
             const float external = fresh ? id(nearby_charging_best_costs)[i] : NAN;
             quoted[i] = std::isfinite(external);
-            cheaper[i] = std::isfinite(home_rate) && std::round((home_alternative * kwh[i] - external) * 100) > 0;
+            comparable[i] = quoted[i] && std::isfinite(home_best[i]) && (i == 0 || std::isfinite(home_now[i]));
+            cheaper[i] = comparable[i] && std::round((home_best[i] * kwh[i] - external) * 100) > 0;
             located[i] = quoted[i] && !streets[i].empty() && std::isfinite(rates[i]);
             char total[16], current[16], future[16], capacity[16];
             amount(total, sizeof(total), external);
@@ -127,16 +135,15 @@ script:
           const bool available = fresh && (availability == "available" ||
               (availability.empty() && (quoted[0] || quoted[1])));
           const bool public_cheaper = cheaper[0] || cheaper[1];
-          const bool can_compare = std::isfinite(home_rate) && available;
-          if (can_compare && quoted[0] && quoted[1] && cheaper[0] == cheaper[1]) {
+          if (available && comparable[0] && comparable[1] && cheaper[0] == cheaper[1]) {
             set_text_fmt(id(ev_advice), "Mini & Volvo > %s",
                          cheaper[0] ? "${ev_public_cheaper}" : "${nearby_charging_home_now_short}");
-          } else if (can_compare && (quoted[0] || quoted[1])) {
+          } else if (available && (comparable[0] || comparable[1])) {
             const char *choices[2]{};
             for (size_t i = 0; i < 2; ++i)
-              choices[i] = !quoted[i] ? "—" : cheaper[i] ? "${ev_public_short}" : "${nearby_charging_home_now_short}";
+              choices[i] = !comparable[i] ? "—" : cheaper[i] ? "${ev_public_short}" : "${nearby_charging_home_now_short}";
             set_text_fmt(id(ev_advice), "Mini %s / Volvo %s", choices[0], choices[1]);
-          } else if ((occupied || none) && std::isfinite(home_alternative)) {
+          } else if ((occupied || none) && std::isfinite(home_best[0])) {
             set_text_fmt(id(ev_advice), "Mini & Volvo > %s", "${nearby_charging_home_now_short}");
           } else {
             set_text(id(ev_advice), "Mini & Volvo");
@@ -162,12 +169,12 @@ script:
             set_text(id(ev_station), status);
             set_text(id(ev_station_rate), "");
           }
-          if (std::isfinite(home_alternative)) {
+          if (std::isfinite(home_best[0])) {
             char rate[16];
-            amount(rate, sizeof(rate), home_alternative * 100, "%.1f");
+            amount(rate, sizeof(rate), home_best[0] * 100, "%.1f");
             set_text_fmt(id(ev_home_rate), "%s ct/kWh", rate);
-            if (wait_at_home) {
-              const auto start = ESPTime::from_epoch_local(best_window->from);
+            if (wait_at_home[0]) {
+              const auto start = ESPTime::from_epoch_local(mini.later.start);
               set_text_fmt(id(ev_home_alternative), "${ev_home_later}", start.hour, start.minute);
             } else {
               set_text(id(ev_home_alternative), "${ev_home_now}");

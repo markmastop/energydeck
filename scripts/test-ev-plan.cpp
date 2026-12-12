@@ -33,5 +33,20 @@ int main(int argc,char **argv) {
   assert(activity.state(visual,outside,outside,false)==energydeck::EvChargingActivity::CHARGING);
   assert(activity.state(visual,outside,outside+900,false)==energydeck::EvChargingActivity::CHARGING);
   assert(activity.state(visual,outside+900,outside,false)==energydeck::EvChargingActivity::WAIT);
+  // A 39.5 kWh charge at 11 kW can begin and end inside a quarter.
+  energydeck::EvChargingPlan mini;
+  mini.count = 17;
+  for (size_t i = 0; i < mini.count; ++i) mini.slots[i] = {first + int64_t(i) * 900, 0.20f, 0};
+  mini.slots[0].price = 0.40f;
+  mini.slots[15].price = 0.60f;
+  mini.slots[16].price = 0.30f;
+  const auto choices = mini.session_choices(first + 450, 39.5f, 11.0f);
+  assert(choices.now.start == first + 450);
+  assert(std::abs(choices.now.rate - (0.40 * 1.375 + 0.20 * 38.125) / 39.5) < 1e-6);
+  assert(choices.later.start == first + 900);
+  assert(std::abs(choices.later.rate - (0.20 * 38.5 + 0.60) / 39.5) < 1e-6);
+  mini.slots[8].price = NAN;
+  const auto incomplete = mini.session_choices(first, 39.5f, 11.0f);
+  assert(!std::isfinite(incomplete.now.rate) && !std::isfinite(incomplete.later.rate));
   for(size_t i=0;i<p.window_count;++i) std::cout<<p.windows[i].from<<" "<<p.windows[i].until<<"\n";
 }

@@ -143,7 +143,10 @@ export function createApp(config, { service = createDataService(config), extras 
         const visible = stations.slice(offset, offset + 5);
         if (!compact) return reply(res, 200, { ...summary, page, pages, stations: visible });
         const vehicleSummaries = Object.fromEntries(Object.entries(profiles ?? {}).map(
-          ([name, { sessionKwh, best }]) => [name, { sessionKwh, best: best?.cost ?? null }]));
+          ([name, { sessionKwh, best }]) => [name, {
+            sessionKwh, best: best?.cost ?? null,
+            bestStation: best ? { name: best.name, distance: best.distance, energyRate: best.energyRate } : null,
+          }]));
         return reply(res, 200, {
           schema: 2, status: summary.status, radius: summary.radius, page, pages, tariffStatus,
           profiles: vehicleSummaries,

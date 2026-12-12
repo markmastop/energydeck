@@ -24,10 +24,24 @@ obj:
         y: 46
         width: 420
         text: ""
+    - label: &charging_best_station
+        id: nearby_charging_mini_location
+        x: 14
+        y: 76
+        width: 420
+        height: 14
+        text_font: montserrat_12
+        text_color: 0xA9B8AE
+        long_mode: DOT
+        text: ""
+    - label:
+        <<: *charging_best_station
+        id: nearby_charging_volvo_location
+        y: 91
     - label:
         id: nearby_charging_status
         x: 14
-        y: 96
+        y: 108
         width: 420
         text: "${nearby_charging_loading}"
         text_color: 0xA9B8AE

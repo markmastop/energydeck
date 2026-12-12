@@ -426,9 +426,9 @@ script:
                     const bool rolling = window.rolling;
                     const int count = window.count;
                     auto &prices = window.values;
-                    const float energy_tax = ${energy_tax_ex_vat_ct}f / 100.0f;
-                    const float vat_multiplier = 1.0f + (${vat_percent}f / 100.0f);
-                    const float supplier_fee = ${supplier_fee_incl_vat_ct}f / 100.0f;
+                    const float energy_tax = static_cast<float>(${energy_tax_ex_vat_ct}) / 100.0f;
+                    const float vat_multiplier = 1.0f + (static_cast<float>(${vat_percent}) / 100.0f);
+                    const float supplier_fee = static_cast<float>(${supplier_fee_incl_vat_ct}) / 100.0f;
                     auto all_in = [&](float market) { return (market + energy_tax) * vat_multiplier + supplier_fee; };
                     id(battery_detail_prices) = today_prices;
                     for (int i = 0; i < today_prices.count; ++i)

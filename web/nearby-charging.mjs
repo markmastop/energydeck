@@ -216,7 +216,7 @@ export function createNearbyCharging(config, fetcher = fetch, clock = Date.now) 
         });
         stations.sort((a, b) => a.distance - b.distance);
         const best = stations.filter(row => row.availableQuote)
-          .sort((a, b) => byCost(a.availableQuote, b.availableQuote))[0];
+          .sort((a, b) => byCost(a.availableQuote, b.availableQuote) || a.distance - b.distance)[0];
         return { sessionKwh: session.kwh, stations: stations.map(({ availableQuote, free, ...station }) => station),
           best: best ? { name: best.name, distance: best.distance, free: best.free, cost: best.availableQuote.cost, energyRate: best.availableQuote.energyRate } : null };
       }

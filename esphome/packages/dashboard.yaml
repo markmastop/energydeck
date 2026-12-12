@@ -1697,26 +1697,40 @@ lvgl:
             - label:
                 id: ev_mini_advice
                 x: 12
-                y: 30
+                y: 23
                 width: 200
-                height: 17
+                height: 15
                 text: "Mini"
                 text_font: montserrat_12
                 text_color: 0xEEF6F0
                 long_mode: DOT
+            - label: &ev_station_label
+                id: ev_mini_station
+                x: 12
+                y: 38
+                width: 200
+                height: 12
+                text: ""
+                text_font: montserrat_10
+                text_color: 0xA9B8AE
+                long_mode: DOT
             - label:
                 id: ev_volvo_advice
                 x: 12
-                y: 50
+                y: 49
                 width: 200
-                height: 17
+                height: 15
                 text: "Volvo"
                 text_font: montserrat_12
                 text_color: 0xEEF6F0
                 long_mode: DOT
             - label:
+                <<: *ev_station_label
+                id: ev_volvo_station
+                y: 64
+            - label:
                 x: 12
-                y: 78
+                y: 80
                 text: "${nearby_charging_compare}"
                 text_font: montserrat_12
                 text_color: 0xA9B8AE
@@ -1724,9 +1738,9 @@ lvgl:
                 id: force_charge_button
                 pad_all: 0
                 x: 101
-                y: 72
+                y: 76
                 width: 105
-                height: 24
+                height: 22
                 hidden: true
                 radius: 6
                 bg_color: 0x346DDB

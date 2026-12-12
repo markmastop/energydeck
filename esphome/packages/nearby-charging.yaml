@@ -5,6 +5,12 @@ globals:
   - id: nearby_charging_best_costs
     type: std::array<float, 2>
     initial_value: '{NAN, NAN}'
+  - id: nearby_charging_best_rates
+    type: std::array<float, 2>
+    initial_value: '{NAN, NAN}'
+  - id: nearby_charging_best_streets
+    type: std::array<std::string, 2>
+    initial_value: 'std::array<std::string, 2>{}'
   - id: nearby_charging_fetched
     type: uint32_t
     initial_value: '0'
@@ -64,8 +70,8 @@ script:
           if (best_window) {
             // The EV plan sums market EUR/kWh over its 24 quarters.
             const float average = best_window->cost / energydeck::EvChargingPlan::QUARTERS;
-            later_rate = (average + ${energy_tax_ex_vat_ct}f / 100.0f) *
-                (1 + ${vat_percent}f / 100.0f) + ${supplier_fee_incl_vat_ct}f / 100.0f;
+            later_rate = (average + static_cast<float>(${energy_tax_ex_vat_ct}) / 100.0f) *
+                (1 + static_cast<float>(${vat_percent}) / 100.0f) + static_cast<float>(${supplier_fee_incl_vat_ct}) / 100.0f;
           }
           const uint32_t fetched = id(nearby_charging_fetched);
           const bool fresh = fetched != 0 && millis() - fetched < 90000;
@@ -85,6 +91,8 @@ script:
           };
           const auto &kwh = id(nearby_charging_capacities);
           lv_obj_t *labels[] = {id(ev_mini_advice), id(ev_volvo_advice)};
+          lv_obj_t *locations[] = {id(ev_mini_station), id(ev_volvo_station)};
+          lv_obj_t *detail_locations[] = {id(nearby_charging_mini_location), id(nearby_charging_volvo_location)};
           const char *cars[] = {"Mini", "Volvo"};
           char rows[2][118]{};
           bool public_cheaper = false;
@@ -115,6 +123,17 @@ script:
               set_text_fmt(labels[i], "${nearby_charging_short_wait}", cars[i], start.hour, start.minute);
             } else {
               set_text_fmt(labels[i], "${nearby_charging_short_home}", cars[i], current);
+            }
+            const auto &street = id(nearby_charging_best_streets)[i];
+            const float energy_rate = id(nearby_charging_best_rates)[i];
+            if (fresh && !street.empty() && std::isfinite(external) && std::isfinite(energy_rate)) {
+              char rate[16];
+              amount(rate, sizeof(rate), energy_rate, "%.3f");
+              set_text_fmt(locations[i], "EUR %s/kWh | %s", rate, street.c_str());
+              set_text_fmt(detail_locations[i], "%s | EUR %s/kWh | %s", cars[i], rate, street.c_str());
+            } else {
+              set_text(locations[i], "");
+              set_text(detail_locations[i], "");
             }
             snprintf(rows[i], sizeof(rows[i]), "%s %s kWh | %s %s | %s %s | %s %s",
                      cars[i], capacity, "${nearby_charging_home_now}", current,
@@ -193,17 +212,23 @@ script:
                         const auto stations = root["stations"].as<JsonArray>();
                         if (page < 0 || pages <= page || stations.isNull() || stations.size() > 5) return false;
                         const char *vehicles[] = {"mini", "volvo"};
-                        std::array<float, 2> capacities, best;
+                        std::array<float, 2> capacities, best, rates;
+                        std::array<std::string, 2> streets;
                         for (size_t i = 0; i < 2; ++i) {
                           const auto profile = root["profiles"][vehicles[i]];
                           capacities[i] = profile["sessionKwh"] | NAN;
                           if (!std::isfinite(capacities[i]) || capacities[i] <= 0 || capacities[i] > 1000) return false;
                           best[i] = profile["best"] | NAN;
+                          const auto station = profile["bestStation"];
+                          rates[i] = station["energyRate"] | NAN;
+                          streets[i] = station["name"] | "";
                         }
                         id(nearby_charging_fetched) = millis();
                         id(nearby_charging_page) = page;
                         id(nearby_charging_capacities) = capacities;
                         id(nearby_charging_best_costs) = best;
+                        id(nearby_charging_best_rates) = rates;
+                        id(nearby_charging_best_streets) = std::move(streets);
                         const char *tariff = root["tariffStatus"] | "";
                         id(nearby_charging_loading_prices) = !strcmp(tariff, "loading");
                         const char *summary = stations.size() == 0 ? "${nearby_charging_empty}" :

@@ -248,8 +248,12 @@ function renderNearbyCharging(currentPrice, plan, now) {
     } else {
       advice.textContent = t('nearbyChargingShortHome').replace('{price}', euro(home));
     }
+    const station = best?.name && Number.isFinite(best.energyRate) ?
+      `€ ${format(best.energyRate, 3)}/kWh · ${best.name}` : '';
+    text(`${vehicle}-best-station`, station);
+    $(`${vehicle}-best-station`).hidden = !station;
     text(`nearby-charging-${vehicle}-summary`, `${label} · ${t('nearbyChargingProfileSummary').replace('{kwh}', new Intl.NumberFormat(language === 'nl' ? 'nl-NL' : 'en-GB', { maximumFractionDigits: 3 }).format(kwh))
-      .replace('{now}', amount(home)).replace('{later}', amount(later)).replace('{public}', amount(best?.cost))}`);
+      .replace('{now}', amount(home)).replace('{later}', amount(later)).replace('{public}', amount(best?.cost))}${station ? ` · ${station}` : ''}`);
   }
   $('nearby-charging-icon').toggleAttribute('hidden', !publicCheaper);
   text('nearby-charging-note', t('nearbyChargingSessionNote').replace('{fee}', euro(nearbyCharging?.startFee ?? publicStartFee)));

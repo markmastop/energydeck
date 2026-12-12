@@ -8,7 +8,9 @@ web service and rebuild the firmware after changing the setting. Distances are
 straight-line distances.
 
 The Auto card next to the home battery shows separate advice for **Mini** and
-**Volvo**. Tap it to see both session totals for each nearby station. The web
+**Volvo**. Each shows the address and energy rate of the cheapest confirmed
+free offer, with distance breaking ties. Tap the card to see both session
+totals for each nearby station. The web
 server refreshes availability on demand at most once per minute for all clients.
 NDW observations older than 24 hours are shown as unknown on both clients.
 

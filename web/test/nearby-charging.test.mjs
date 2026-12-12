@@ -77,6 +77,23 @@ test('chooses the cheapest confirmed free connector and keeps other in-radius st
   assert.equal(requests, 5, 'the next day also refreshes tariffs');
 });
 
+test('prefers the closest free station when the cheapest totals tie', async () => {
+  const features = [
+    point('Further street', 90, { ids: ['same'] }),
+    point('Occupied street', 10, { ids: ['cheaper'], available: 0 }),
+    point('Closest street', 25, { ids: ['same'] }),
+  ];
+  const tariffs = [tariff('same', 0.3), tariff('cheaper', 0.2)];
+  const load = createNearbyCharging({ latitude: 52, longitude: 5 }, async url => url.endsWith('.gz') ?
+    new Response(gzipSync(JSON.stringify(tariffs))) : Response.json({ features }), () => now);
+  const { profiles } = await load();
+  for (const profile of Object.values(profiles)) {
+    assert.equal(profile.best.name, 'Closest street');
+    assert.equal(profile.best.distance, 25);
+    assert.equal(profile.best.energyRate, 0.363);
+  }
+});
+
 test('uses the configured vehicle capacities and start fee for both profiles', async () => {
   const config = configuration({
     ENERGYDECK_WEB_ACCESS_CODE: '001122', ENERGYDECK_LATITUDE: '52', ENERGYDECK_LONGITUDE: '5',
@@ -149,7 +166,7 @@ test('device token grants access to the paginated charging read only', async t =
     ENERGYDECK_CHARGING_RADIUS_M: '300', ENERGYDECK_WEB_DEMO: 'true' });
   const stations = Array.from({ length: 12 }, (_, distance) => ({ name: 'Station', distance }));
   const profiles = Object.fromEntries([['mini', 39.5, 15.09], ['volvo', 18, 7.28]].map(([vehicle, sessionKwh, cost]) => [
-    vehicle, { sessionKwh, best: { cost, energyRate: 0.363, free: 1 }, stations: stations.map(station => ({
+    vehicle, { sessionKwh, best: { name: 'Closest street', distance: 25, cost, energyRate: 0.363, free: 1 }, stations: stations.map(station => ({
       ...station, quote: { cost, confirmed: true, regular: true },
     })) },
   ]));
@@ -175,7 +192,11 @@ test('device token grants access to the paginated charging read only', async t =
   const compact = await fetch(base + device + '&schema=2', { headers });
   const data = await compact.json();
   assert.equal(compact.status, 200);
-  assert.deepEqual(data.profiles, { mini: { sessionKwh: 39.5, best: 15.09 }, volvo: { sessionKwh: 18, best: 7.28 } });
+  const bestStation = { name: 'Closest street', distance: 25, energyRate: 0.363 };
+  assert.deepEqual(data.profiles, {
+    mini: { sessionKwh: 39.5, best: 15.09, bestStation },
+    volvo: { sessionKwh: 18, best: 7.28, bestStation },
+  });
   assert.equal(data.tariffStatus, 'matched');
   assert.equal(data.stations.length, 2);
   assert.deepEqual(data.stations[0], { name: 'Station', distance: 10, quotes: {

@@ -130,10 +130,14 @@ export function createApp(config, { service = createDataService(config), extras 
         res.setHeader('Set-Cookie', cookie(token, sessionLife / 1000));
         return reply(res, 200, { ok: true });
       }
-      if (req.method === 'GET' && url.pathname === '/api/display/nearby-charging') {
+      if (req.method === 'GET' && ['/api/display/nearby-charging', '/api/display/forecast'].includes(url.pathname)) {
         const token = req.headers.authorization || '';
         if (!displaySecret || !/^Bearer [a-f0-9]{64}$/i.test(token) ||
             !timingSafeEqual(displaySecret, digest(token.slice(7)))) return reply(res, 401, { error: 'unauthorized' });
+        if (url.pathname === '/api/display/forecast') {
+          const { temperature3h, sunshine, updatedAt } = await extras.forecast();
+          return reply(res, 200, { schema: 1, temperature3h, sunshine, updatedAt });
+        }
         const compact = url.searchParams.get('schema') === '2';
         const { stations, profiles, startFee, tariffStatus, ...summary } = await nearbyCharging({ waitForTariffs: !compact });
         const pages = Math.max(1, Math.ceil(stations.length / 5));

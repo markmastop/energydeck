@@ -2,6 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { sunshineSeries, sunshineFraction, batterySunshine } from '../public/sunshine.js';
 import { createExtrasService } from '../extras.mjs';
+import { configuration } from '../data.mjs';
+import { createApp } from '../server.mjs';
 
 const now = new Date('2026-10-25T00:55:00Z');
 const end = Date.parse('2026-10-25T01:00:00Z') / 1000;
@@ -68,6 +70,54 @@ test('weather preserves simultaneous rain and sunshine from independent sources'
   assert.ok(weather.rain.points[0].value > 0);
   assert.equal(sunshineFraction(weather.sunshine, weather.rain.points[0].time, weather.rain.points[0].time + 300000, now.getTime()), .5);
   assert.equal(openMeteoRequests, 1);
+});
+
+test('authorized display and web weather share one Open-Meteo forecast', async t => {
+  const token = 'a'.repeat(64);
+  const config = configuration({
+    ENERGYDECK_WEB_ACCESS_CODE: '001122', ENERGYDECK_CHARGING_DISPLAY_TOKEN: token,
+    ENERGYDECK_LATITUDE: '52', ENERGYDECK_LONGITUDE: '5',
+  });
+  let forecasts = 0, rainRequests = 0;
+  const extras = createExtrasService(config, async url => {
+    if (new URL(url).hostname === 'api.open-meteo.com') {
+      forecasts++;
+      return Response.json({ ...raw(),
+        hourly: { time: [end + 7200, end + 10800], temperature_2m: [13, 19] } });
+    }
+    rainRequests++;
+    return new Response('000|02:55');
+  }, () => now);
+  const server = createApp(config, { extras });
+  t.after(() => server.close());
+  await new Promise((resolve, reject) => server.listen(0, '127.0.0.1', resolve).once('error', reject));
+  const endpoint = `http://127.0.0.1:${server.address().port}/api/display/forecast`;
+  assert.equal((await fetch(endpoint)).status, 401);
+  assert.equal(forecasts, 0);
+  const headers = { Authorization: `Bearer ${token}` };
+  const displayResponse = await fetch(endpoint, { headers });
+  assert.equal(displayResponse.status, 200);
+  const display = await displayResponse.json();
+  assert.equal(rainRequests, 0, 'the display only refreshes Open-Meteo');
+  const weather = await extras.weather();
+  assert.deepEqual(display, {
+    schema: 1, temperature3h: 18.5, sunshine: weather.sunshine, updatedAt: now.getTime(),
+  });
+  assert.equal(weather.temperature3h, display.temperature3h);
+  assert.equal(forecasts, 1, 'both clients used the same cached forecast');
+  assert.equal(rainRequests, 1);
+});
+
+test('a failed Open-Meteo refresh retains the original timestamp and expires after 45 minutes', async () => {
+  let millis = now.getTime(), requests = 0;
+  const extras = createExtrasService({ latitude: 52, longitude: 5 }, async () =>
+    ++requests === 1 ? Response.json(raw()) : new Response(null, { status: 503 }), () => new Date(millis));
+  const first = await extras.forecast();
+  assert.ok(first.sunshine);
+  millis += 300000;
+  assert.deepEqual(await extras.forecast(), first);
+  millis += 2700000;
+  assert.equal((await extras.forecast()).sunshine, null);
 });
 
  test('battery charts prefer weather sunshine and retain longer plan coverage', () => {

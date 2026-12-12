@@ -110,10 +110,47 @@ export function createExtrasService(config, fetcher = fetch, clock = () => new D
     return result;
   },240000,()=>clock().getTime(),()=>localDay(clock()));
 
-  const weather = singleFlight(async () => {
+  const hasCoordinates = Number.isFinite(config.latitude) && Math.abs(config.latitude) <= 90 &&
+    Number.isFinite(config.longitude) && Math.abs(config.longitude) <= 180;
+  const weatherClock = () => clock().getTime();
+  const weatherDay = () => localDay(clock());
+  let previousForecast = null;
+  const forecast = singleFlight(async () => {
     const now = clock();
-    if (config.demo) return demoWeather(now);
-    let summary = null, rain = null, temperature3h = null, sunrise = null, sunset = null, sunshine = null;
+    const updatedAt = now.getTime();
+    const empty = { temperature3h: null, sunshine: null, sunrise: null, sunset: null, updatedAt };
+    if (config.demo) {
+      const { temperature3h, sunshine, sunrise, sunset } = demoWeather(now);
+      return { temperature3h, sunshine, sunrise, sunset, updatedAt };
+    }
+    if (!hasCoordinates) return empty;
+    try {
+      const query = new URLSearchParams({ latitude: String(config.latitude), longitude: String(config.longitude), hourly: 'temperature_2m',
+        minutely_15: 'sunshine_duration', forecast_minutely_15: '16', past_minutely_15: '1',
+        daily: 'sunrise,sunset', forecast_days: '2', timeformat: 'unixtime', timezone: 'Europe/Amsterdam' });
+      const { body } = await boundedFetch(`https://api.open-meteo.com/v1/forecast?${query}`, {}, fetcher, 65536);
+      const raw = JSON.parse(body.toString());
+      const index = raw.daily?.time?.findIndex(time => localDay(new Date(time * 1000)) === localDay(now)) ?? -1;
+      const toMilliseconds = value => finite(value) === null ? null : value * 1000;
+      previousForecast = {
+        temperature3h: temperatureInThreeHours(raw.hourly, now), sunshine: sunshineSeries(raw, now),
+        sunrise: index >= 0 ? toMilliseconds(raw.daily.sunrise?.[index]) : null,
+        sunset: index >= 0 ? toMilliseconds(raw.daily.sunset?.[index]) : null,
+        updatedAt,
+      };
+      return previousForecast;
+    } catch {
+      const age = updatedAt - previousForecast?.updatedAt;
+      if (!(age >= 0 && age <= 2700000)) return empty;
+      // Do not carry yesterday's sunrise or sunset over the local date boundary.
+      return localDay(new Date(previousForecast.updatedAt)) === localDay(now) ?
+        previousForecast : { ...previousForecast, sunrise: null, sunset: null };
+    }
+  }, 300000, weatherClock, weatherDay);
+
+  const localWeather = singleFlight(async () => {
+    const now = clock();
+    let summary = null, rain = null;
     const jobs = [async () => {
       try {
         const raw = await homey('weather/weather');
@@ -123,35 +160,26 @@ export function createExtrasService(config, fetcher = fetch, clock = () => new D
           tomorrowCondition: condition(raw.forecast?.[0]?.iconId) };
       } catch { /* Optional sources fail independently, never erase a successful source. */ }
     }];
-    if (Number.isFinite(config.latitude) && Math.abs(config.latitude) <= 90 && Number.isFinite(config.longitude) && Math.abs(config.longitude) <= 180) {
+    if (hasCoordinates) {
       jobs.push(async () => {
         try {
           const { body } = await boundedFetch(`https://gadgets.buienradar.nl/data/raintext/?lat=${config.latitude.toFixed(2)}&lon=${config.longitude.toFixed(2)}`, {}, fetcher, 4096);
           rain = rainSeries(body.toString(), now);
         } catch { /* No invented dry forecast when the provider is unavailable. */ }
-      }, async () => {
-        try {
-          const query = new URLSearchParams({ latitude: String(config.latitude), longitude: String(config.longitude), hourly: 'temperature_2m',
-            minutely_15: 'sunshine_duration', forecast_minutely_15: '16', past_minutely_15: '1',
-            daily: 'sunrise,sunset', forecast_days: '2', timeformat: 'unixtime', timezone: 'Europe/Amsterdam' });
-          const { body } = await boundedFetch(`https://api.open-meteo.com/v1/forecast?${query}`, {}, fetcher, 65536);
-          const raw = JSON.parse(body.toString());
-          sunshine = sunshineSeries(raw, now);
-          temperature3h = temperatureInThreeHours(raw.hourly, now);
-          const index = raw.daily?.time?.findIndex(time => localDay(new Date(time * 1000)) === localDay(now));
-          if (index >= 0) {
-            sunrise = finite(raw.daily.sunrise?.[index]); sunset = finite(raw.daily.sunset?.[index]);
-            sunrise = sunrise === null ? null : sunrise * 1000; sunset = sunset === null ? null : sunset * 1000;
-          }
-        } catch { /* Forecast absence stays explicit. */ }
       });
     }
     await Promise.all(jobs.map(job => job()));
-    return { summary, rain, sunshine, temperature3h, sunrise, sunset, updatedAt: now.toISOString(), demo: false };
-  }, 300000, () => clock().getTime(), () => localDay(clock()));
+    return { summary, rain };
+  }, 300000, weatherClock, weatherDay);
+
+  async function weather() {
+    const now = clock();
+    const [predicted, local] = await Promise.all([forecast(), config.demo ? demoWeather(now) : localWeather()]);
+    return { ...local, ...predicted, updatedAt: now.toISOString(), demo: config.demo };
+  }
 
   let chargeBusy = false, lastCharge = 0, lastTarget = null;
-  return { history, batteryHistory, weather,
+  return { history, batteryHistory, weather, forecast,
     async catFeeding() {
       if (config.demo || !enabled(config.catFeedingVariable)) return { shared: false };
       const response = await homey(`logic/variable/${encodeURIComponent(config.catFeedingVariable)}`);

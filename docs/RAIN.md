@@ -29,7 +29,18 @@ Climate page and the clickable links are available in the web app and here.
 
 ## Temperature outlook
 
-The line below the current weather shows the temperature expected three hours after the last refresh. It uses [Open-Meteo](https://open-meteo.com/) hourly temperature forecasts for the same configured coordinates, refreshed every 30 minutes. Six hourly points are requested; interpolation at the refresh UTC time plus three hours handles midnight and daylight-saving transitions. Missing or out-of-range data displays `--°`. Homey's current weather also refreshes every 30 minutes and remains separate from this model forecast. Coordinates are sent to Open-Meteo without Homey credentials.
+The line below the current weather shows the temperature expected three hours
+after the last forecast refresh. The EnergyDeck web server caches the shared
+[Open-Meteo](https://open-meteo.com/) forecast for five minutes. It interpolates
+between consecutive UTC hours for the three-hour value, including around
+midnight and daylight-saving transitions. Both displays and the web app use
+this value and the same sunshine periods. Homey's current weather remains
+separate. Only the server sends the forecast coordinates to Open-Meteo.
+
+The displays read `/api/display/forecast` over HTTPS using the same server
+origin and display token as the nearby charging route. Deploy a webserver version
+that includes this endpoint before relying on the display forecast. A failed
+refresh can retain the previous forecast for up to 45 minutes.
 
 The display bands use 0–2.5, 2.5–7.5 and 7.5–20 mm/h, with equal vertical space per band. Values above 20 mm/h remain at the top of the heavy band; the graph never rescales. Two pixels above the maximum rain height remain available for sunshine caps. These are EnergyDeck display thresholds, not a reproduction of Buienradar's axis. Dry samples retain a muted baseline.
 

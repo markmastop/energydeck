@@ -1680,17 +1680,6 @@ lvgl:
                 text_color: 0xEEF6F0
                 text_font: montserrat_14
             - label:
-                id: ev_status_label
-                x: 58
-                y: 11
-                text: ${car_checking}
-                text_color: 0xA9B8AE
-                width: 152
-                height: 14
-                text_font: montserrat_10
-                text_align: RIGHT
-                long_mode: DOT
-            - label:
                 id: ev_detail_label
                 hidden: true
                 text: ""
@@ -1746,29 +1735,34 @@ lvgl:
                 y: 75
                 width: 200
                 height: 22
-                hidden: true
                 radius: 6
-                bg_color: 0x346DDB
-                border_color: 0x6C9EFF
+                bg_color: 0x26332D
+                border_color: 0x34463C
                 border_width: 1
-                text_color: 0xFFFFFF
+                text_color: 0xA9B8AE
                 text_font: montserrat_10
-                text: ${force_charge}
+                text: ${charge_unavailable}
+                state:
+                  disabled: true
                 on_click:
-                - lambda: 'id(charge_pending) = true;
-
-                    id(charge_target) = !id(charger_is_charging);
-
-                    esphome::ui_performance::set_text(id(ev_detail_label), "${charge_starting}");'
-                - script.execute: charge_wait_timeout
-                - lvgl.button.update:
-                    id: force_charge_button
-                    text: ${charge_starting}
-                    bg_color: 0x626A70
-                    state:
-                      disabled: true
-                - delay: 20ms
-                - script.execute: trigger_charge_advanced_flow
+                - if:
+                    condition:
+                      lambda: |-
+                        const auto &connected = id(energy_state).connected;
+                        return !id(charge_pending) && connected.valid(millis()) && connected.value > 0;
+                    then:
+                    - lambda: |-
+                        id(charge_pending) = true;
+                        id(charge_target) = !id(charger_is_charging);
+                    - script.execute: charge_wait_timeout
+                    - lvgl.button.update:
+                        id: force_charge_button
+                        text: ${charge_starting}
+                        bg_color: 0x46505D
+                        state:
+                          disabled: true
+                    - delay: 20ms
+                    - script.execute: trigger_charge_advanced_flow
 
         - obj:
             id: gas_card

@@ -723,7 +723,6 @@ script:
                   };
 
                   if (response->status_code != 200) {
-                    esphome::ui_performance::set_text(id(ev_status_label), "${car_unavailable}");
                     esphome::ui_performance::set_text(id(ev_detail_label), "${car_try_again}");
                     set_button(false, "${charge_unavailable}", 0x46505D);
                     ESP_LOGW("homey", "Charger request returned HTTP %d", response->status_code);
@@ -764,30 +763,24 @@ script:
                     // Report measured power separately from the price advice, including an idle 0 W.
                     esphome::ui_performance::set_text_fmt(id(ev_detail_label), "${car_power_format}", power_w);
                     if (!connected) {
-                      esphome::ui_performance::set_text(id(ev_status_label), "${car_disconnected}");
-                      set_button(false, "${charge_unavailable}", 0x46505D);
+                      set_button(false, "${car_disconnected}", 0x26332D);
                     } else if (fault) {
-                      esphome::ui_performance::set_text(id(ev_status_label), "${car_charger_error}");
-                      set_button(false, "${charge_unavailable}", 0x7A4545);
+                      set_button(false, "${charge_fault}", 0x7A4545);
+                    } else if (std::string("${homey_charge_flow_id}").empty() ||
+                               std::string("${homey_charge_flow_id}") == "none") {
+                      set_button(false, "${charge_unavailable}", 0x26332D);
                     } else if (charging || power_w > 50.0f) {
-                      esphome::ui_performance::set_text(id(ev_status_label), "${car_charging}");
                       // The user's Homey Flow is a toggle. Keep the button
                       // available while charging so a second press invokes
                       // the same Flow and returns the charger to normal mode.
                       set_button(true, "${resume_normal}", 0xB94343);
-                    } else if (complete) {
-                      esphome::ui_performance::set_text(id(ev_status_label), "${car_complete}");
-                      // Keep the available start action blue even after a completed session.
-                      set_button(true, "${charge_complete}", 0x346DDB);
                     } else {
-                      esphome::ui_performance::set_text(id(ev_status_label), "${car_ready}");
                       set_button(true, "${force_charge}", 0x346DDB);
                     }
                     return true;
                   });
 
                   if (!parsed) {
-                    esphome::ui_performance::set_text(id(ev_status_label), "${car_unavailable}");
                     esphome::ui_performance::set_text(id(ev_detail_label), "${car_try_again}");
                     set_button(false, "${charge_unavailable}", 0x46505D);
                     ESP_LOGW("homey", "Could not parse charger capabilities");
@@ -795,9 +788,6 @@ script:
           on_error:
             then:
               - lambda: id(energy_state).car.set(NAN, millis()); id(energy_state).connected.set(NAN, millis());
-              - lvgl.label.update:
-                  id: ev_status_label
-                  text: "${car_unavailable}"
               - lvgl.label.update:
                   id: ev_detail_label
                   text: "${car_try_again}"

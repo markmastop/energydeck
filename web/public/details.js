@@ -463,10 +463,13 @@ export function initializeDetails({ api, t, format, time, svgNode, onUnauthorize
     if (charger.fault || charger.connected === false) chargeUntil = 0;
     const pending = chargeUntil > Date.now();
     const available = charger.canStart && charger.connected === true && typeof charger.charging === 'boolean' && charger.fault === false;
-    $('charge-button').hidden = !available && !pending && !chargeBusy;
-    $('charge-button').disabled = chargeBusy || pending || !available;
-    $('charge-button').classList.toggle('charge-stop', charger.charging === true);
-    text('charge-button', t(available && !pending && !chargeBusy ? (charger.charging ? 'stopCharge' : 'startCharge') : 'chargePending'));
+    const button = $('charge-button');
+    button.disabled = chargeBusy || pending || !available;
+    button.classList.toggle('charge-stop', available && charger.charging === true);
+    const label = charger.connected === false ? 'disconnected' : charger.fault === true ? 'evFaultStatus' :
+      chargeBusy || pending ? 'chargePending' : !available ? 'chargeUnavailable' :
+      charger.charging ? 'stopCharge' : 'startCharge';
+    text('charge-button', t(label));
     text('charge-message', chargeBusy || pending ? '' : chargeMessage);
   }
   $('charge-button').addEventListener('click', () => {

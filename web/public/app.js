@@ -190,12 +190,8 @@ function render() {
       text('battery-plan-rate',`${t('batteryRequested')} ${format(plan.execution.targetW,0)} W`);
     }
   }
-  const charger = data.charger;
   const carColor=carIconColor(data,now.getTime());
   document.querySelector('.charger-panel').dataset.carColor=carColor;
-  const chargeState = charger.connected === false ? 'disconnected' : charger.fault === true ? 'fault' :
-    charger.connected !== true || charger.charging === null || charger.fault !== false ? 'unavailable' : charger.charging ? 'charging' : charger.complete ? 'chargeComplete' : 'connected';
-  text('charger-status', t({connected:'evConnectedStatus',charging:'evChargingStatus',fault:'evFaultStatus'}[chargeState] || chargeState));
   $('rooms').replaceChildren();
   if (!data.rooms.length) {
     const p = document.createElement('p'); p.className = 'empty'; p.textContent = t(data.status === 'offline' ? 'unavailable' : 'noRooms'); $('rooms').append(p);

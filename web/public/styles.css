@@ -902,6 +902,7 @@ footer {
 .charger-panel #charge-button:hover:not(:disabled) { background:#427CE8; }
 .charger-panel #charge-button.charge-stop { background:#B94343; border-color:#E86A65; }
 .charger-panel #charge-button.charge-stop:hover:not(:disabled) { background:#C85050; }
+.charger-panel #charge-button:disabled { background:#26332d; border-color:#34463c; color:#a9b8ae; opacity:1; }
 .charger-panel .card-foot>span { max-width:none; text-align:left; }
 
 #page-overview .cat-feeding.panel {

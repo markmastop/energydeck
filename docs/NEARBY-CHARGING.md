@@ -46,8 +46,9 @@ is always shown when a home rate is available. If a future window is cheaper
 than the current rate, the card shows its start time and average rate. This is
 advice for charging at home.
 
-When Homey reports a connected car and a charging Flow is configured, the
-card can request or stop a charging override. It waits for the measured
+The charging button stays at the bottom of the card. With no car plugged in,
+it shows **Not connected**. With a connected car and a configured Homey Flow,
+the button can request or stop a charging override. It waits for the measured
 charging state to change before updating the action. Tapping the rest of the
 card opens nearby chargers.
 

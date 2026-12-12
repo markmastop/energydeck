@@ -233,7 +233,7 @@ function renderNearbyCharging(currentPrice, plan, now) {
     const station = best?.name && Number.isFinite(best.energyRate) ? `${rate(best.energyRate)} · ${best.name}` : '';
     text(`nearby-charging-${vehicle}-summary`, `${label} · ${t('nearbyChargingProfileSummary').replace('{kwh}', new Intl.NumberFormat(language === 'nl' ? 'nl-NL' : 'en-GB', { maximumFractionDigits: 3 }).format(kwh))
       .replace('{now}', amount(homeRate * kwh)).replace('{later}', amount(laterRate * kwh)).replace('{public}', amount(best?.cost))}${station ? ` · ${station}` : ''}`);
-    return { label, best, cheaper, hasStation: Boolean(station) };
+    return { label, best, cheaper, kwh };
   });
   const [mini, volvo] = cars;
   const anyQuote = cars.some(car => car.best);
@@ -256,18 +256,12 @@ function renderNearbyCharging(currentPrice, plan, now) {
   let station, stationRate = '';
   if (availability !== 'available') {
     station = t({ occupied: 'evStationsOccupied', none: 'evNoStation' }[availability] ?? 'evAvailabilityUnknown');
-  } else if (mini.hasStation && volvo.hasStation &&
-             (mini.best.name !== volvo.best.name || mini.best.energyRate !== volvo.best.energyRate) &&
-             mini.cheaper === volvo.cheaper) {
-    station = t('evStationVaries');
+  } else if (mini.best?.name && Number.isFinite(mini.best.cost) && Number.isFinite(mini.kwh) && mini.kwh > 0) {
+    // Normalize the broker's full-session price, which already includes the start fee.
+    station = `Mini: ${mini.best.name}`;
+    stationRate = shortRate(mini.best.cost / mini.kwh);
   } else {
-    const offer = (cars.find(car => car.cheaper && car.hasStation) || cars.find(car => car.hasStation))?.best;
-    if (offer) {
-      station = `${t('evPublicShort')}: ${offer.name}`;
-      stationRate = shortRate(offer.energyRate);
-    } else {
-      station = t(nearbyCharging?.tariffStatus === 'loading' ? 'nearbyChargingLoadingRates' : 'evPublicRateUnknown');
-    }
+    station = t(nearbyCharging?.tariffStatus === 'loading' ? 'nearbyChargingLoadingRates' : 'evMiniRateUnknown');
   }
   text('ev-station', station);
   text('ev-station-rate', stationRate);

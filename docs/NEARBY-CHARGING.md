@@ -9,10 +9,11 @@ straight-line distances.
 
 The Auto card next to the home battery shows **Mini** and **Volvo** advice on
 one line, followed by the home alternative and the cheapest confirmed free
-public offer. The card aligns both rates in cents per kWh. The public row shows
-the address, with distance breaking ties between equally priced offers. If the best stations differ,
-a shared recommendation points to the detail for both cars. Tap the card to see
-both session totals even when the charging action is visible.
+public offer for the Mini. Its rate in cents per kWh is the estimated total
+session cost divided by the configured Mini capacity, including the public
+start fee and any time or rounding charges from the quote. The public row
+shows the corresponding address. Tap the card to see both session totals
+and compare nearby stations.
 
 The web server refreshes availability on demand at most once per minute for all
 clients. The card reports all nearby chargers occupied when every compatible

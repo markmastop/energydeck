@@ -143,23 +143,22 @@ script:
           }
           set_style_text_color(id(ev_advice), lv_color_hex(public_cheaper ? 0x62D98A : 0xEEF6F0), LV_PART_MAIN);
           visible(id(nearby_charging_icon)->obj, public_cheaper);
-          const bool different_stations = located[0] && located[1] &&
-              (streets[0] != streets[1] || rates[0] != rates[1]) && cheaper[0] == cheaper[1];
-          const bool show_station_rate = available && !different_stations && (located[0] || located[1]);
-          // Give status text the full line, but reserve the rate column for a priced station.
+          const bool show_station_rate = available && located[0];
+          // The overview shows the Mini's full-session price. Keep the station
+          // and the quote paired even when the Volvo has a different best offer.
           const int station_width = show_station_rate ? 124 : 200;
           if (lv_obj_get_width(id(ev_station)) != station_width)
             lv_obj_set_width(id(ev_station), station_width);
           if (show_station_rate) {
-            const size_t station = located[1] && (!located[0] || (!cheaper[0] && cheaper[1])) ? 1 : 0;
             char rate[16];
-            amount(rate, sizeof(rate), rates[station] * 100, "%.1f");
-            set_text_fmt(id(ev_station), "%s: %s", "${ev_public_short}", streets[station].c_str());
+            const float cents_per_kwh = id(nearby_charging_best_costs)[0] * 100 / kwh[0];
+            amount(rate, sizeof(rate), cents_per_kwh, "%.1f");
+            set_text_fmt(id(ev_station), "Mini: %s", streets[0].c_str());
             set_text_fmt(id(ev_station_rate), "%s ct/kWh", rate);
           } else {
             const char *status = occupied ? "${ev_stations_occupied}" : none ? "${ev_no_station}" :
-                !available ? "${ev_availability_unknown}" : different_stations ? "${ev_station_varies}" :
-                id(nearby_charging_loading_prices) ? "${nearby_charging_loading_prices}" : "${ev_public_rate_unknown}";
+                !available ? "${ev_availability_unknown}" :
+                id(nearby_charging_loading_prices) ? "${nearby_charging_loading_prices}" : "${ev_mini_rate_unknown}";
             set_text(id(ev_station), status);
             set_text(id(ev_station_rate), "");
           }

@@ -446,7 +446,7 @@ $('logout').addEventListener('click', async () => {
 $('refresh').addEventListener('click', refresh);
 for (const day of ['today', 'tomorrow']) $(day).addEventListener('click', () => { selected = day; if (data) render(); });
 const details = initializeDetails({ api, t, format, time, svgNode, onUnauthorized: showLogin, onRefresh: refresh, onSunshine(series) { weatherSunshine = series; if (data) render(); } });
-for (const id of ['status-car', 'nearby-charging-home', 'nearby-charging-link', 'nearby-charging-refresh']) {
+for (const id of ['status-car', 'nearby-charging-home', 'nearby-charging-refresh']) {
   $(id).addEventListener('click', () => {
     $('nearby-charging').scrollIntoView();
     loadNearbyCharging();

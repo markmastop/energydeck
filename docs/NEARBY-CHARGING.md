@@ -48,8 +48,8 @@ advice for charging at home.
 
 When Homey reports a connected car and a charging Flow is configured, the
 card can request or stop a charging override. It waits for the measured
-charging state to change before updating the action. In other cases the card
-shows a shortcut to nearby chargers.
+charging state to change before updating the action. Tapping the rest of the
+card opens nearby chargers.
 
 The comparison uses full sessions of **39.5 kWh** for Mini and **18 kWh** for
 Volvo by default. Change these via `ENERGYDECK_EV_MINI_CAPACITY_KWH` and

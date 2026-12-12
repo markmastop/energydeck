@@ -382,9 +382,7 @@ dialog p { font-size: 14px; line-height: 1.6; color: var(--muted); }
 
 #page-overview .charger-panel .card-foot { margin-top: auto; }
 #page-overview .charger-panel .section-top { flex-wrap: wrap; gap: 6px; }
-.charger-advice { display: grid; gap: .3rem; padding: .45rem 0; color: inherit; background: transparent; border: 0; text-align: left; }
-.charger-advice:hover { background: transparent; }
-.charger-advice:focus-visible { outline: 2px solid #62d98a; }
+.charger-advice { display: grid; gap: .3rem; padding: .45rem 0; }
 .charging-savings { color: #62d98a; }
 .charger-advice > * { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .charger-rate-row { display: flex; justify-content: space-between; gap: .35rem; font-size: .75rem; }

@@ -84,10 +84,8 @@ script:
           };
           const bool can_force = id(energy_state).connected.valid(millis()) && id(energy_state).connected.value > 0 &&
               std::string("${homey_charge_flow_id}") != "none" && std::string("${homey_charge_flow_id}") != "";
-          const bool show_force = can_force &&
-              (lv_obj_has_flag(id(force_charge_button), LV_OBJ_FLAG_CLICKABLE) || id(charge_pending));
-          visible(id(force_charge_button), show_force);
-          visible(id(ev_nearby_link), !show_force);
+          visible(id(force_charge_button), can_force &&
+              (lv_obj_has_flag(id(force_charge_button), LV_OBJ_FLAG_CLICKABLE) || id(charge_pending)));
           auto amount = [](char *output, size_t size, float value, const char *format = "%.2f") {
             if (!std::isfinite(value)) { snprintf(output, size, "--"); return; }
             snprintf(output, size, format, value);

@@ -94,13 +94,13 @@
                 <h2 id="charger-title" data-i18n="nearbyChargingCar"></h2>
                 <span id="charger-status" class="muted">—</span>
               </div>
-              <button id="nearby-charging-home" class="charger-advice" type="button" data-open="energy">
+              <div class="charger-advice">
                 <strong id="ev-advice">Mini &amp; Volvo</strong>
                 <span class="charger-rate-row"><span id="ev-home-alternative">—</span><strong id="ev-home-rate" hidden></strong></span>
                 <span class="charger-rate-row"><span id="ev-station">—</span><strong id="ev-station-rate" hidden></strong></span>
-              </button>
+              </div>
+              <button id="nearby-charging-home" class="charger-card-open" type="button" data-open="energy" data-i18n-aria="nearbyChargingOpen"></button>
               <div class="card-foot">
-                <button id="nearby-charging-link" class="quiet" type="button" data-open="energy" data-i18n="nearbyChargingCompare"></button>
                 <button id="charge-button" class="action-button" type="button" data-i18n="startCharge" disabled hidden></button>
                 <span id="charge-message" role="status"></span>
               </div>

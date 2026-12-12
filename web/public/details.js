@@ -464,7 +464,6 @@ export function initializeDetails({ api, t, format, time, svgNode, onUnauthorize
     const pending = chargeUntil > Date.now();
     const available = charger.canStart && charger.connected === true && typeof charger.charging === 'boolean' && charger.fault === false;
     $('charge-button').hidden = !available && !pending && !chargeBusy;
-    $('nearby-charging-link').hidden = !$('charge-button').hidden;
     $('charge-button').disabled = chargeBusy || pending || !available;
     $('charge-button').classList.toggle('charge-stop', charger.charging === true);
     text('charge-button', t(available && !pending && !chargeBusy ? (charger.charging ? 'stopCharge' : 'startCharge') : 'chargePending'));

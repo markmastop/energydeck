@@ -1739,13 +1739,6 @@ lvgl:
                 <<: *ev_rate_label
                 id: ev_station_rate
                 y: 58
-            - label:
-                id: ev_nearby_link
-                x: 12
-                y: 80
-                text: "${nearby_charging_compare}"
-                text_font: montserrat_10
-                text_color: 0xA9B8AE
             - button:
                 id: force_charge_button
                 pad_all: 0
